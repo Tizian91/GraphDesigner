@@ -175,6 +175,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     <div id="filters"></div>
     <div class="btns"><button id="btnAddFilter">+ Filter</button></div>
     <p class="hint">Markdown-Tabellen, CSV/TSV (Trennzeichen wird erkannt), aus Excel kopierte Zellen und .xlsx-Dateien, auch per Drag &amp; Drop. Deutsche Zahlen wie 1.234,5 werden erkannt. Den Typ einer Spalte kannst du in der Vorschau ändern.</p>
+    <p class="hint">Die Tab-Taste fügt im Eingabefeld einen Tabulator ein, so lassen sich Daten wie in Excel spaltenweise eintippen. Zum Verlassen des Feldes erst Esc, dann Tab drücken.</p>
     <p class="hint">Mehrere Dateien (z. B. eine CSV pro Messung) auf einmal öffnen, hineinziehen oder mit „+ Anhängen…“ ergänzen: Sie werden untereinander zu einer Tabelle zusammengeführt, gleichnamige Spalten passen zusammen. Die neue Spalte „Datei“ enthält den Dateinamen und wird als Farbe (hue) verwendet, so steht jede Messung als eigene Reihe im Plot. Hat jede Datei eigene Messwert-Spalten (z. B. nach der Probe benannt), werden sie zur Spalte „Wert“ zusammengelegt; mit „getrennt lassen“ ist stattdessen jede Spalte eine Reihe.</p>
   </details>
 
@@ -3875,6 +3876,21 @@ SIZES.forEach(([label, w, h]) => {
 /* ---------- Dateien öffnen (Text, CSV, Excel) ---------- */
 let srcTimer = null;
 $('#src').addEventListener('input', () => { clearTimeout(srcTimer); srcTimer = setTimeout(() => { wb = null; $('#sheetSel').hidden = true; parseSrc(); render(); }, 200); });
+// Tab fügt im Eingabefeld einen Tabulator ein (Spaltentrenner wie in Excel). Esc und danach Tab verlässt das Feld wie gewohnt.
+(() => {
+  const src = $('#src'); let leave = false;
+  src.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { leave = true; return; }
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || leave) { leave = false; return; }
+    e.preventDefault();
+    // insertText hält Strg+Z intakt; sonst direkt einsetzen
+    if (!document.execCommand('insertText', false, '\t')) {
+      src.setRangeText('\t', src.selectionStart, src.selectionEnd, 'end');
+      src.dispatchEvent(new Event('input'));
+    }
+  });
+  src.addEventListener('blur', () => { leave = false; });
+})();
 $('#tblSel').addEventListener('change', e => { tIdx = +e.target.value; seriesSig = ''; rebuildData(); render(); });
 $('#btnOpen').onclick = () => $('#file').click();
 $('#file').onchange = e => { openFiles([...e.target.files]); e.target.value = ''; };
