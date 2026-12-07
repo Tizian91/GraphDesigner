@@ -471,6 +471,35 @@ document.getElementById('app').onload = async () => {
     ev(`P.trendType='pow';P.trendLo='';P.trendHi='';renderNow()`);
     check('Untergrund Potenzgesetz bei x = 0 nicht definiert → Lücke, Hinweis', [ev(`R.res.series[0].pts[0].y`), ev(`R.res.notes.includes('Untergrund dort nicht definiert, Punkte weggelassen: y')`)], [null, true]);
     check('Trend im Projekt geprüft', ev(`(p => [p.trendType, p.trendDeg, p.trendDraw, p.trendLo])(sanitizeP({trendType:'kubisch',trendDeg:9,trendDraw:'x',trendLo:'1'}))`), ['lin', 6, 'fit', '1']);
+    // Untergrund nur in einem X-Bereich abziehen, außerhalb bleiben die Werte
+    ev(`P.trendType='lin';P.trendLo='0';P.trendHi='3';P.norm.mode='none';P.trendSLo='2';P.trendSHi='4';renderNow()`);
+    check('Untergrund nur zwischen X = 2 und 4 abgezogen', ev(`R.res.series[0].pts.map(p => +p.y.toFixed(9))`), [0, 2, 0, 0, 42, 80]);
+    check('Methodentext: Abzugsbereich', ev(`normMethodText(R.res, 'de')`), 'Von jeder Kurve wurde im Bereich x = 2–4 ein linearer Untergrund (a·x + b) abgezogen (angepasst im Bereich x = 0–3, kleinste Quadrate).');
+    check('Python: Abzug nur im Bereich', ev('pythonCode()').includes('bg = np.where((xg >= 2) & (xg <= 4), f(xg), 0)'), true);
+    ev(`P.trendSLo='';P.trendSHi='';P.trendSub=false;P.trend=false;renderNow()`);
+    // Normierung auf die Fläche (Trapezregel), mit Nulllinie; danach Referenz abziehen
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='x;A;B\\n0;0;1\\n1;2;3\\n2;2;3\\n3;2;3\\n4;0;1';tIdx=0;parseSrc();
+      Object.assign(P,{type:'line',x:'x',ys:['A','B']});Object.assign(P.norm,{mode:'area',to:1,lo:'',hi:''});renderNow()`);
+    check('Fläche: A (Fläche 6) und B (Fläche 10) normiert', ev(`R.res.series.map(s => +s.norm.toFixed(9))`), [+(1 / 6).toFixed(9), 0.1]);
+    ev(`Object.assign(P.norm,{lo:'1',hi:'3'});renderNow()`);
+    check('Fläche nur zwischen X = 1 und 3', ev(`+R.res.series[0].norm.toFixed(9)`), 0.25);
+    ev(`Object.assign(P.norm,{lo:'',hi:'',base:true,blo:'0',bhi:'0'});renderNow()`);
+    const third = +(1 / 3).toFixed(9);
+    check('Fläche über der Nulllinie: A und B gleich', ev(`R.res.series.map(s => s.pts.map(p => +p.y.toFixed(9)))`), [[0, third, third, third, 0], [0, third, third, third, 0]]);
+    check('Methodentext: Fläche', ev(`normMethodText(R.res, 'de')`), 'Von jeder Kurve wurde zuerst der Mittelwert über x = 0–0 als Nulllinie abgezogen. Jede Kurve wurde auf ihre integrierte Intensität über den gesamten Datenbereich normiert (Trapezregel, Fläche = 1).');
+    check('Fläche: Hinweis zu den Faktoren', ev(`$('#normInfo').textContent.startsWith('Nulllinie: Mittel zwischen X = 0 und 0. Faktoren:')`), true);
+    const [kA, kB] = ev(`R.res.series.map(s => s.key)`);
+    ev(`P.refSub={${JSON.stringify(kB)}:{ref:${JSON.stringify(kA)},f:0.5}};renderNow()`);
+    const sixth = +(1 / 6).toFixed(9);
+    check('Referenz abgezogen: B − 0,5 × A', ev(`R.res.series[1].pts.map(p => +p.y.toFixed(9))`), [0, sixth, sixth, sixth, 0]);
+    check('Referenz selbst unverändert', ev(`R.res.series[0].pts.map(p => +p.y.toFixed(9))`), [0, third, third, third, 0]);
+    check('Referenz: Info und Auswahl', [ev(`$('#refInfo').textContent`), ev(`$('#refSub select[data-ref]').length`), ev(`$$('#refSub [data-reff]')[1].value`)], ['B − 0,5 × A', 2, '0.5']);
+    check('Methodentext: Referenz', ev(`normMethodText(R.res, 'de').endsWith('Von B wurde A mit dem Faktor 0,5 nach der Normierung abgezogen (linear interpoliert).')`), true);
+    check('Methodentext englisch: Referenz', ev(`normMethodText(R.res, 'en').endsWith('A scaled by 0.5 was subtracted from B after normalization (linearly interpolated).')`), true);
+    const pyRef = ev('pythonCode()');
+    check('Python: Referenz nach der Normierung abgezogen', ['df0 = df.copy()', 'ref = df0.loc[(df["Variable"] == "A")]', '.sub(0.5 * r, axis=0)'].map(s => pyRef.includes(s)).concat(pyRef.indexOf('# Normierung') < pyRef.indexOf('df0 = df.copy()')), [true, true, true, true]);
+    check('Interpolation der Referenz', [w.interpAt([{ x: 0, y: 0 }, { x: 2, y: 4 }], 1), w.interpAt([{ x: 0, y: 0 }, { x: 2, y: 4 }], 3), w.interpAt([{ x: 0, y: 0 }, { x: 2, y: 4 }], 2)], [2, null, 4]);
+    check('Referenz und Fläche im Projekt geprüft', ev(`(p => [p.norm.mode, JSON.stringify(p.refSub)])(sanitizeP({norm:{mode:'area'},refSub:{a:{ref:'b',f:'x'},c:{ref:'c'},d:5}}))`), ['area', '{"a":{"ref":"b","f":1}}']);
     ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));

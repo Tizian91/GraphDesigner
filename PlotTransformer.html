@@ -211,6 +211,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
         <div id="trendOpts">
           <div class="row"><span title="Die Trendlinie nur aus den Punkten in diesem X-Bereich berechnen, z. B. den Untergrund vor einer Kante. Leer = offen, beide leer = ganze Reihe">angepasst im Bereich X</span><input data-p="trendLo" placeholder="alle" style="width:60px" title="Untere Grenze; leer = ab dem ersten Punkt"><span>und</span><input data-p="trendHi" placeholder="alle" style="width:60px" title="Obere Grenze; leer = bis zum letzten Punkt"></div>
           <div class="row"><label title="Untergrundkorrektur: von jeder Reihe ihre Trendlinie abziehen, z. B. einen Potenzgesetz-Untergrund, der vor einer Kante angepasst wurde. Danach wird normiert, falls eingestellt. Die Linie selbst wird dann nicht gezeichnet."><input type="checkbox" data-p="trendSub"> von der Reihe abziehen (Untergrundkorrektur)</label></div>
+          <div class="row" id="rowTrendSRange"><span title="Den Untergrund nur in diesem X-Bereich abziehen, z. B. unter einer Kante. Außerhalb bleiben die Werte, wie sie sind, damit z. B. eine andere Kante zum Normieren unverändert bleibt. Leer = offen, beide leer = ganze Reihe">abziehen nur zwischen X</span><input data-p="trendSLo" placeholder="alle" style="width:60px" title="Untere Grenze; leer = ab dem ersten Punkt"><span>und</span><input data-p="trendSHi" placeholder="alle" style="width:60px" title="Obere Grenze; leer = bis zum letzten Punkt"></div>
           <div class="row" id="rowTrendDraw"><span>Linie zeichnen</span><select data-p="trendDraw"><option value="fit">im Anpassungsbereich</option><option value="series">über die ganze Reihe</option><option value="axis">über die ganze X-Achse</option><option value="range">in eigenem X-Bereich</option></select></div>
           <div class="row" id="rowTrendDRange"><span title="Unabhängig vom Anpassungsbereich: die angepasste Kurve von hier bis dort zeichnen, z. B. einen vor der Kante angepassten Untergrund unter die Kante verlängern. Leer = Anfang bzw. Ende der Reihe">gezeichnet von X</span><input data-p="trendDLo" placeholder="Reihe" style="width:60px" title="Leer = erster Punkt der Reihe"><span>bis</span><input data-p="trendDHi" placeholder="Reihe" style="width:60px" title="Leer = letzter Punkt der Reihe"></div>
           <div class="row"><label title="Gleichung mit 4 gültigen Stellen; R² = 1 − Σ(y − ŷ)² / Σ(y − ȳ)² aus den Punkten im Anpassungsbereich"><input type="checkbox" data-p="trendEq"> Gleichung und R² anzeigen</label></div>
@@ -219,10 +220,10 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
       </div>
       <div id="normBox">
         <div class="sub">Normierung</div>
-        <div class="row"><span>Jede Reihe normieren</span><select data-p="norm.mode"><option value="none">aus</option><option value="x">an einem X-Wert</option><option value="max">auf ihr Maximum</option><option value="minmax">Minimum → 0, Maximum → Zielwert</option></select></div>
+        <div class="row"><span>Jede Reihe normieren</span><select data-p="norm.mode"><option value="none">aus</option><option value="x">an einem X-Wert</option><option value="max">auf ihr Maximum</option><option value="minmax">Minimum → 0, Maximum → Zielwert</option><option value="area">auf die Fläche im Bereich</option></select></div>
         <div class="row" id="rowNormX"><span>bei X =</span><input type="number" step="any" data-p="norm.x" style="width:80px" title="Stelle auf der X-Achse, an der alle Reihen denselben Wert bekommen">
           <span title="0 = Wert genau an dieser Stelle (zwischen zwei Messpunkten linear interpoliert). Größer 0 = Mittelwert aller Punkte von X − Breite bis X + Breite, gut bei verrauschten Daten">±</span><input type="number" step="any" min="0" data-p="norm.w" style="width:60px" title="0 = Wert genau an dieser Stelle (zwischen zwei Messpunkten linear interpoliert). Größer 0 = Mittelwert aller Punkte von X − Breite bis X + Breite, gut bei verrauschten Daten"></div>
-        <div class="row" id="rowNormRange"><span title="Nur in diesem X-Bereich nach Maximum (und Minimum) suchen. Leer = Grenzen der X-Achse (Min / Max), sind auch die leer, die ganze Reihe">im Bereich X</span><input data-p="norm.lo" placeholder="Achse" style="width:60px" title="Untere Grenze; leer = X-Achse Min"><span>und</span><input data-p="norm.hi" placeholder="Achse" style="width:60px" title="Obere Grenze; leer = X-Achse Max"></div>
+        <div class="row" id="rowNormRange"><span title="Nur in diesem X-Bereich nach Maximum (und Minimum) suchen bzw. die Fläche bilden. Leer = Grenzen der X-Achse (Min / Max), sind auch die leer, die ganze Reihe">im Bereich X</span><input data-p="norm.lo" placeholder="Achse" style="width:60px" title="Untere Grenze; leer = X-Achse Min"><span>und</span><input data-p="norm.hi" placeholder="Achse" style="width:60px" title="Obere Grenze; leer = X-Achse Max"></div>
         <div class="row" id="rowNormBase"><label title="Vor dem Normieren von jeder Reihe den Mittelwert in diesem X-Bereich abziehen (z. B. vor einer Kante), damit dort alle Kurven bei 0 liegen. Der Bezugswert zählt dann ab dieser Nulllinie."><input type="checkbox" data-p="norm.base"> Nulllinie zwischen X</label><input data-p="norm.blo" style="width:60px" title="Untere Grenze des Bereichs für die Nulllinie"><span>und</span><input data-p="norm.bhi" style="width:60px" title="Obere Grenze des Bereichs für die Nulllinie"></div>
         <div class="row" id="rowNormTo"><span>auf den Wert</span><input type="number" step="any" data-p="norm.to" style="width:80px"></div>
         <div id="normSameBox"><div class="row"><span title="Eine Reihe mit genau demselben Faktor (und derselben Nulllinie) umrechnen wie eine andere, z. B. einen Fit wie die gemessene Kurve, an die er angepasst wurde, oder ein Netto-Signal wie das Bezugssignal desselben Spektrums. Die Bezugsreihe darf ausgeblendet sein.">Normierung je Reihe</span></div><div id="normSame"></div></div>
@@ -231,8 +232,9 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
           <div class="hint">
             <p><b>An einem X-Wert:</b> y′ = y · Z / y(x₀). Jede Kurve wird so gestreckt, dass sie bei x₀ den Zielwert Z hat (zwischen Messpunkten linear interpoliert, mit ± Breite das Mittel über x₀ ± Breite). Sinnvoll, wenn die Kurven an dieser Stelle physikalisch gleich sein sollten, z. B. im Untergrund weit hinter einer Kante. Der Bezugswert muss deutlich über 0 liegen.</p>
             <p><b>Auf ihr Maximum:</b> y′ = y · Z / max(y). Der höchste Punkt jeder Kurve (im gewählten Bereich) liegt danach bei Z; verglichen werden die übrigen Strukturen relativ zum stärksten Peak. Ein einzelner Ausreißer bestimmt den Faktor.</p>
+            <p><b>Auf die Fläche im Bereich:</b> y′ = y · Z / ∫y dx, Integral zwischen den Grenzen (Trapezregel über die Messpunkte im Bereich). Die Fläche unter einer Kante liegt danach bei Z. Robuster als das Maximum, weil Rauschen und Formänderungen der Kante sich herausmitteln, z. B. für den Bezug auf die Mo-M₄,₅-Kante. Mit Nulllinie zählt nur die Fläche über der Nulllinie.</p>
             <p><b>Minimum → 0, Maximum → Zielwert:</b> y′ = (y − min) · Z / (max − min), Minimum und Maximum im gewählten Bereich. Verschiebung und Streckung: Unterschiede in Untergrund und Intensität fallen weg, nur die Form bleibt vergleichbar. Absolute Intensitäten lassen sich danach nicht mehr vergleichen.</p>
-            <p><b>Nulllinie</b> (bei „an einem X-Wert“ und „auf ihr Maximum“): y′ = (y − ȳ_N) · Z / (y_B − ȳ_N), ȳ_N = Mittelwert im Bereich der Nulllinie, y_B = Bezugswert. Der Untergrund vor einer Kante liegt danach bei 0, der Bezugswert bei Z. Robuster als das Minimum, weil über viele Punkte gemittelt wird.</p>
+            <p><b>Nulllinie</b> (bei „an einem X-Wert“, „auf ihr Maximum“ und „auf die Fläche“): y′ = (y − ȳ_N) · Z / (y_B − ȳ_N), ȳ_N = Mittelwert im Bereich der Nulllinie, y_B = Bezugswert. Der Untergrund vor einer Kante liegt danach bei 0, der Bezugswert bei Z. Robuster als das Minimum, weil über viele Punkte gemittelt wird.</p>
             <p><b>Normierung je Reihe → wie …:</b> Die Reihe wird mit genau demselben Faktor (und derselben Nulllinie) umgerechnet wie die gewählte Reihe, statt einen eigenen zu bekommen. Für einen Fit, der zu einer gemessenen Kurve gehört, oder für ein Netto-Signal, das auf ein anderes Signal desselben Spektrums bezogen werden soll (z. B. N-K auf die Fläche der Mo-M₄,₅-Kante). Die Bezugsreihe darf ausgeblendet sein.</p>
             <p>Alle Arten wirken auf jede Reihe einzeln, nach der Mittelung gleicher X-Werte; Fehlerbalken und Bänder werden genauso umgerechnet. Ein Versatz wird erst danach addiert. Kurven mit Bezugswert ≤ 0 (bzw. ohne Spanne) bleiben unverändert.</p>
             <p><b>Für eine Publikation</b> gehören Art, Bezugsstelle oder -bereich und Zielwert in den Methodenteil oder die Bildunterschrift, die Y-Achse beschriftet man z. B. mit „normierte Intensität (a. u.)“. Vorschlag mit den aktuellen Einstellungen:</p>
@@ -241,6 +243,11 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
           <p class="method" id="normMethodEn" lang="en"></p>
           <div class="row"><button id="btnNormCopyDe">Deutsch kopieren</button><button id="btnNormCopyEn">Englisch kopieren</button></div>
         </details>
+      </div>
+      <div id="refBox">
+        <div class="sub" title="Von einer Reihe eine andere abziehen, mit Faktor, z. B. ein Referenzspektrum ohne Stickstoff von der Probe, damit nur die N-K-Kante übrig bleibt. Geschieht nach Untergrundabzug und Normierung; die Referenz wird zwischen ihren Messpunkten linear interpoliert und darf ausgeblendet sein.">Referenz abziehen</div>
+        <div id="refSub"></div>
+        <p class="hint" id="refInfo"></p>
       </div>
     </div>
     <div id="barBox">
@@ -631,6 +638,8 @@ const freshP = () => ({
   trendType: 'lin', trendDeg: 2, trendLo: '', trendHi: '', trendDraw: 'fit',
   trendDLo: '', trendDHi: '',                    // bei trendDraw 'range': gezeichnet von … bis (leer = Ende der Reihe)
   trendSub: false,                               // Untergrundkorrektur: Trendlinie von jeder Reihe abziehen (vor der Normierung)
+  trendSLo: '', trendSHi: '',                    // Untergrund nur zwischen … und … abziehen (leer = offen), außerhalb bleiben die Werte
+  refSub: {},                                    // Referenz abziehen: { Reihe: { ref: Bezugsreihe, f: Faktor } } (nach der Normierung)
   bar: { stat: 'value', mode: 'dodge', orient: 'v', order: 'data', base: 0, zero: true },
   hist: { binMode: 'fd', bins: 10, width: 1, stat: 'count', multiple: 'layer' },
   box: { fliers: true, inner: 'box', norm: 'area' },
@@ -1385,6 +1394,7 @@ function pipeline() {
   }
   if (trendSubOn(sp)) subtractTrend(out, sp);   // Untergrund zuerst, dann normieren (z. B. Netto-Kante auf 1)
   if (P.norm.mode !== 'none' && NORM_TYPES.includes(t) && !sp.countMode) normalizeSeries(out, sp);
+  if (refSubOn(sp)) subtractRef(out, sp);        // erst normieren, dann Referenz abziehen (beide auf demselben Maßstab)
 
   // Histogramm: gemeinsame Klassen für alle Gruppen
   if (t === 'hist') {
@@ -1408,12 +1418,21 @@ function pipeline() {
 
 /* ---------- Normierung: jede Reihe so skalieren, dass sie an einer Stelle denselben Wert hat ---------- */
 const NORM_TYPES = ['line', 'scatter', 'linept', 'area'];
+const NORM_MODES = ['none', 'x', 'max', 'minmax', 'area'];
+const NORM_RANGE_MODES = ['max', 'minmax', 'area'];   // mit X-Bereich (leer = X-Achse)
 // Bezugswert einer Reihe: ihr Maximum (nur zwischen lo und hi, null = offen), das Mittel aller Punkte in x0 ± w
 // oder der Wert bei x0 (zwischen den Nachbarpunkten linear interpoliert). null, wenn es dort keine Daten gibt.
-// 'minmax': [Minimum, Maximum] im Bereich.
+// 'minmax': [Minimum, Maximum] im Bereich. 'area': [Fläche nach der Trapezregel, X-Spanne der Punkte] im Bereich.
 function normRef(pts, mode, x0, w, lo = null, hi = null) {
   const ps = pts.filter(p => p.y != null && isFinite(p.y) && isFinite(p.x)).sort((a, b) => a.x - b.x);
   if (!ps.length) return null;
+  if (mode === 'area') {
+    const q = ps.filter(p => (lo == null || p.x >= lo) && (hi == null || p.x <= hi));
+    if (q.length < 2) return null;
+    let a = 0;
+    for (let i = 1; i < q.length; i++) a += (q[i].x - q[i - 1].x) * (q[i].y + q[i - 1].y) / 2;
+    return [a, q[q.length - 1].x - q[0].x];
+  }
   if (mode === 'max' || mode === 'minmax') {
     const ys = ps.filter(p => (lo == null || p.x >= lo) && (hi == null || p.x <= hi)).map(p => p.y);
     return !ys.length ? null : mode === 'max' ? maxOf(ys) : [minOf(ys), maxOf(ys)];
@@ -1432,8 +1451,8 @@ function normRef(pts, mode, x0, w, lo = null, hi = null) {
 // P.norm.same: Reihen, die Faktor und Nulllinie einer anderen Reihe übernehmen (z. B. ein Fit die der gemessenen Kurve).
 function normalizeSeries(out, sp) {
   const { mode, x: x0, to } = P.norm, w = Math.max(0, +P.norm.w || 0);
-  if (mode === 'x' && (sp.xCat || !sp.xc || sp.xc.type !== 'num')) { out.notes.push('Normierung an einem X-Wert nur mit Zahlen auf der X-Achse'); return; }
-  const [lo, hi] = mode === 'max' || mode === 'minmax' ? normRange(sp) : [null, null];
+  if ((mode === 'x' || mode === 'area') && (sp.xCat || !sp.xc || sp.xc.type !== 'num')) { out.notes.push(`Normierung ${mode === 'x' ? 'an einem X-Wert' : 'auf die Fläche'} nur mit Zahlen auf der X-Achse`); return; }
+  const [lo, hi] = NORM_RANGE_MODES.includes(mode) ? normRange(sp) : [null, null];
   out.normRange = lo != null || hi != null ? [lo, hi] : null;
   let base = null;
   if (P.norm.base && mode !== 'minmax') {
@@ -1449,10 +1468,13 @@ function normalizeSeries(out, sp) {
     if (ref == null) { miss.push(s.label); continue; }
     let shift = 0, span = ref;
     if (mode === 'minmax') { shift = ref[0]; span = ref[1] - ref[0]; }
-    else if (base) {
-      const b = rangeMean(s.pts, ...base);
-      if (b == null) { noBase.push(s.label); continue; }
-      shift = b; span = ref - b;
+    else {
+      if (base) {
+        const b = rangeMean(s.pts, ...base);
+        if (b == null) { noBase.push(s.label); continue; }
+        shift = b;
+      }
+      span = mode === 'area' ? ref[0] - shift * ref[1] : ref - shift;   // Fläche über der Nulllinie
     }
     if (!isFinite(span) || !(span > 0)) { bad.push(s.label); continue; }
     par.set(s.key, { norm: to / span, shift });
@@ -1484,7 +1506,8 @@ function normalizeSeries(out, sp) {
   if (miss.length) out.notes.push(`nicht normiert (${where}): ${miss.join(', ')}`);
   if (noBase.length) out.notes.push(`nicht normiert (kein Wert für die Nulllinie zwischen X = ${normRangeText(sp, ...base)}): ${noBase.join(', ')}`);
   if (bad.length) out.notes.push(mode === 'minmax' ? `nicht normiert (Kurve im Bereich flach): ${bad.join(', ')}`
-    : base ? `nicht normiert (Bezugswert liegt nicht über der Nulllinie): ${bad.join(', ')}`
+    : mode === 'area' ? `nicht normiert (Fläche im Bereich ≤ 0${base ? ' über der Nulllinie' : ''}): ${bad.join(', ')}`
+    : base ?`nicht normiert (Bezugswert liegt nicht über der Nulllinie): ${bad.join(', ')}`
     : `nicht normiert (Bezugswert ≤ 0, die Kurve würde gespiegelt – „Minimum → 0, Maximum → Zielwert“ verwenden): ${bad.join(', ')}`);
   if (lost.length) out.notes.push(`nicht normiert (Bezugsreihe selbst nicht normiert): ${lost.join(', ')}`);
 }
@@ -1542,8 +1565,9 @@ function trendNotes(notes, sp, noFit, dropped, what) {
 // Untergrundkorrektur: von jeder Reihe ihre Trendlinie abziehen (vor der Normierung). s.bg merkt die Anpassung.
 // Wo der Untergrund nicht definiert ist (z. B. Potenzgesetz bei x ≤ 0), entsteht eine Lücke.
 const trendSubOn = (sp) => P.trend && P.trendSub && TREND_PLOT_TYPES.includes(sp.t) && !sp.countMode;
+// Nur zwischen trendSLo und trendSHi abziehen (leer = offen); außerhalb bleiben die Werte unverändert.
 function subtractTrend(out, sp) {
-  const noFit = [], dropped = [], gaps = [];
+  const noFit = [], dropped = [], gaps = [], [sLo, sHi] = trendRange(sp, 'trendSLo', 'trendSHi');
   for (const s of out.series) {
     const bg = seriesTrend(s.pts, sp);
     if (!bg) { if (bg === null) noFit.push(s.label); continue; }
@@ -1551,16 +1575,55 @@ function subtractTrend(out, sp) {
     s.bg = bg;
     let gap = false;
     for (const p of s.pts) {
-      if (p.y == null || p.x == null) continue;
+      if (p.y == null || p.x == null || (sLo != null && p.x < sLo) || (sHi != null && p.x > sHi)) continue;
       const v = bg.f(p.x / bg.xd);
       if (!isFinite(v)) { p.y = p.lo = p.hi = null; gap = true; continue; }
       for (const k of ['y', 'lo', 'hi']) if (p[k] != null) p[k] -= v;
     }
     if (gap) gaps.push(s.label);
   }
-  out.trendSub = { range: trendRange(sp) };
+  out.trendSub = { range: trendRange(sp), sub: sLo != null || sHi != null ? [sLo, sHi] : null };
   trendNotes(out.notes, sp, noFit, dropped, 'kein Untergrund abgezogen');
   if (gaps.length) out.notes.push(`Untergrund dort nicht definiert, Punkte weggelassen: ${gaps.join(', ')}`);
+}
+// Referenz abziehen (nach der Normierung): y − f · y_ref(x), die Referenz zwischen ihren Punkten linear interpoliert.
+// Alle Reihen beziehen sich auf die Werte vor diesem Schritt (A − B und B − C zugleich: A zieht das ursprüngliche B ab).
+// Außerhalb der X-Spanne der Referenz entsteht eine Lücke. s.refSub = { from, f } merkt den Abzug.
+const refSubOn = (sp) => NORM_TYPES.includes(sp.t) && !sp.countMode && Object.keys(P.refSub || {}).length > 0;
+function interpAt(ps, x) {   // ps nach x sortiert
+  if (!ps.length || x < ps[0].x || x > ps[ps.length - 1].x) return null;
+  let a = 0, b = ps.length - 1;
+  while (b - a > 1) { const m = (a + b) >> 1; if (ps[m].x <= x) a = m; else b = m; }
+  if (ps[a].x === x) return ps[a].y;
+  if (ps[b].x === x) return ps[b].y;
+  return ps[a].y + (ps[b].y - ps[a].y) * (x - ps[a].x) / (ps[b].x - ps[a].x);
+}
+function subtractRef(out, sp) {
+  if (sp.xCat || !sp.xc || (sp.xc.type !== 'num' && sp.xc.type !== 'date')) { out.notes.push('Referenz abziehen nur mit Zahlen oder Datum auf der X-Achse'); return; }
+  const rs = P.refSub, byKey = new Map(out.series.map(s => [s.key, s]));
+  // Stützstellen der Referenzen vor dem Abzug festhalten
+  const snap = new Map();
+  for (const s of out.series) {
+    const r = rs[s.key];
+    if (!r || r.ref === s.key || !byKey.has(r.ref) || snap.has(r.ref)) continue;
+    snap.set(r.ref, byKey.get(r.ref).pts.filter(p => p.y != null && isFinite(p.y) && isFinite(p.x)).map(p => ({ x: p.x, y: p.y })).sort((a, b) => a.x - b.x));
+  }
+  const gaps = [];
+  for (const s of out.series) {
+    const r = rs[s.key];
+    if (!r || !snap.has(r.ref)) continue;
+    const ps = snap.get(r.ref), f = isFinite(r.f) ? +r.f : 1;
+    let gap = false;
+    for (const p of s.pts) {
+      if (p.y == null || p.x == null) continue;
+      const v = interpAt(ps, p.x);
+      if (v == null) { p.y = p.lo = p.hi = null; gap = true; continue; }
+      for (const k of ['y', 'lo', 'hi']) if (p[k] != null) p[k] -= f * v;
+    }
+    s.refSub = { from: byKey.get(r.ref), f };
+    if (gap) gaps.push(`${s.label} (außerhalb von ${byKey.get(r.ref).label})`);
+  }
+  if (gaps.length) out.notes.push(`Referenz dort nicht vorhanden, Punkte weggelassen: ${gaps.join(', ')}`);
 }
 // „× 0,5“ bzw. bei Min–Max „− 3 × 0,5“ (erst das Minimum abziehen, dann malnehmen)
 function normFactorText(s) {
@@ -3074,15 +3137,17 @@ function updateVisibility() {
   show('#trendBox', TREND_PLOT_TYPES.includes(t));
   show('#trendOpts', P.trend);
   show('#rowTrendDraw', !P.trendSub);
+  show('#rowTrendSRange', P.trendSub);
   show('#rowTrendDRange', !P.trendSub && P.trendDraw === 'range');
   show('#spTrendDeg', P.trendType === 'poly');
   $('#trendType').disabled = !P.trend;
   $('#trendInfo').textContent = TREND_INFO[P.trendType] || '';
   show('#normBox', NORM_TYPES.includes(t));
   show('#rowNormX', P.norm.mode === 'x');
-  show('#rowNormRange', P.norm.mode === 'max' || P.norm.mode === 'minmax');
+  show('#rowNormRange', NORM_RANGE_MODES.includes(P.norm.mode));
   show('#rowNormTo', P.norm.mode !== 'none');
-  show('#rowNormBase', P.norm.mode === 'x' || P.norm.mode === 'max');
+  show('#rowNormBase', ['x', 'max', 'area'].includes(P.norm.mode));
+  show('#refBox', NORM_TYPES.includes(t));
   show('#rowBins', P.hist.binMode === 'n');
   show('#rowBinW', P.hist.binMode === 'w');
   show('#rowMargins', S.marginMode === 'manual');
@@ -3303,10 +3368,11 @@ function showNormInfo(res) {
   const fs = res.series.filter(s => s.norm != null && !s.hidden);
   $('#normInfo').textContent = P.norm.mode === 'none'
     ? 'Skaliert jede Reihe so, dass alle an einem X-Wert (oder an ihrem Maximum) denselben Wert haben, z. B. 1 – zum Vergleich von Kurven mit unterschiedlicher Intensität.'
-    : ((P.norm.mode === 'max' || P.norm.mode === 'minmax') && res.normRange ? `${P.norm.mode === 'max' ? 'Maximum' : 'Minimum und Maximum'} zwischen X = ${normRangeText(res.sp, ...res.normRange)}. ` : '')
+    : (NORM_RANGE_MODES.includes(P.norm.mode) && res.normRange ? `${{ max: 'Maximum', minmax: 'Minimum und Maximum', area: 'Fläche' }[P.norm.mode]} zwischen X = ${normRangeText(res.sp, ...res.normRange)}. ` : '')
       + (res.normBase ? `Nulllinie: Mittel zwischen X = ${normRangeText(res.sp, ...res.normBase)}. ` : '')
       + (fs.length ? 'Faktoren: ' + fs.map(s => `${plainRich(s.legend)} ${normFactorText(s)}${s.normFrom ? ` (wie ${plainRich(s.normFrom.legend)})` : ''}`).join(' · ') : 'Keine Reihe normiert.');
   showNormSame(res);
+  showRefSub(res);
   const de = normMethodText(res, 'de'), en = normMethodText(res, 'en');
   $('#normMethodDe').textContent = de || 'Keine Normierung eingestellt.';
   $('#normMethodEn').textContent = en || 'No normalization selected.';
@@ -3334,12 +3400,51 @@ $('#normSame').addEventListener('change', e => {
   if (e.target.value) same[k] = e.target.value; else delete same[k];
   P.norm.same = same; render();
 });
+// Je Reihe wählen: keine Referenz oder „− Faktor × andere Reihe“ (nur neu aufbauen, wenn sich etwas geändert hat)
+let refSubSig = '';
+function showRefSub(res) {
+  const many = res.series.length > 1;
+  const ss = res.series.slice(0, 60), rs = P.refSub || {};
+  const done = res.series.filter(s => s.refSub && !s.hidden);
+  $('#refInfo').textContent = !many ? 'Braucht mindestens zwei Reihen.'
+    : done.length ? done.map(s => `${plainRich(s.legend)} − ${fmtNum(s.refSub.f, -1)} × ${plainRich(s.refSub.from.legend)}`).join(' · ')
+    : 'Zieht von einer Reihe eine andere ab, z. B. eine Referenz ohne das gesuchte Element. Am besten vorher beide gleich normieren (z. B. auf die Fläche einer gemeinsamen Kante).';
+  // Faktoren nicht in die Signatur: sonst würde das Feld beim Tippen neu aufgebaut und verlöre den Fokus
+  const sig = JSON.stringify([ss.map(s => [s.key, s.legend]), Object.entries(rs).map(([k, v]) => [k, v.ref])]);
+  if (!many) { $('#refSub').innerHTML = ''; refSubSig = ''; return; }
+  if (sig === refSubSig) {
+    $$('#refSub [data-reff]').forEach(el => { const r = rs[el.dataset.reff]; if (r && el !== document.activeElement && +el.value !== r.f) el.value = r.f; });
+    return;
+  }
+  refSubSig = sig;
+  $('#refSub').innerHTML = ss.map(s => {
+    const r = rs[s.key];
+    return `<div class="row"><span class="nm" style="flex:1" title="${esc(plainRich(s.legend))}">${esc(plainRich(s.legend))}</span>`
+      + `<select data-ref="${esc(s.key)}" style="max-width:45%"><option value="">–</option>`
+      + ss.filter(o => o.key !== s.key).map(o => `<option value="${esc(o.key)}"${r && r.ref === o.key ? ' selected' : ''}>− ${esc(plainRich(o.legend))}</option>`).join('')
+      + `</select><span title="Faktor, mit dem die Referenz abgezogen wird">×</span><input type="number" step="any" data-reff="${esc(s.key)}" value="${r ? r.f : 1}" style="width:52px"${r ? '' : ' disabled'}></div>`;
+  }).join('');
+}
+$('#refSub').addEventListener('change', e => {
+  const k = e.target.dataset.ref;
+  if (k == null) return;
+  const rs = { ...(P.refSub || {}) };
+  if (e.target.value) rs[k] = { ref: e.target.value, f: rs[k] ? rs[k].f : 1 }; else delete rs[k];
+  P.refSub = rs; render();
+});
+$('#refSub').addEventListener('input', e => {
+  const k = e.target.dataset.reff, v = parseFloat(e.target.value);
+  if (k == null || !isFinite(v) || !(P.refSub || {})[k]) return;
+  P.refSub = { ...P.refSub, [k]: { ...P.refSub[k], f: v } };
+  render();
+});
 // Methodentext für Publikation oder Bildunterschrift mit den aktuellen Einstellungen (leer, wenn aus)
 function normMethodText(res, lang) {
   const n = P.norm, sp = res.sp, en = lang === 'en';
   const subbed = res.trendSub && res.series.some(s => s.bg && !s.hidden);
   const normed = n.mode !== 'none' && res.series.some(s => s.norm != null);
-  if (!subbed && !normed) return '';
+  const refd = res.series.filter(s => s.refSub && !s.hidden);
+  if (!subbed && !normed && !refd.length) return '';
   const date = sp.xc && sp.xc.type === 'date';
   const num = v => date ? fmtDate(v, S.xDate || (en ? 'JJJJ-MM-TT' : 'TT.MM.JJJJ')) : en ? String(+(+v).toPrecision(6)) : String(+(+v).toPrecision(6)).replace('.', ',');
   // „Energy loss (eV)“ → Name „Energy loss“, Einheit „eV“ hinter die Zahlen
@@ -3357,10 +3462,20 @@ function normMethodText(res, lang) {
       : b != null ? (en ? `fitted for ${xn} ≤ ${num(b)}${u}` : `angepasst für ${xn} ≤ ${num(b)}${u}`)
       : en ? 'fitted over the full data range' : 'angepasst über den gesamten Datenbereich';
     const lsq = ['exp', 'log', 'pow'].includes(P.trendType) ? (en ? ', linearized least squares' : ', linearisierte kleinste Quadrate') : (en ? ', least squares' : ', kleinste Quadrate');
-    bgT = en ? `A ${model} (${where}${lsq}) was subtracted from each curve.` : `Von jeder Kurve wurde ein ${model} abgezogen (${where}${lsq}).`;
-    if (!normed) return bgT + (res.series.some(s => !s.hidden && s.look && s.look.offset) ? (en ? ' Curves are vertically offset for clarity.' : ' Die Kurven sind zur besseren Übersicht vertikal versetzt.') : '');
-    bgT += ' ';
+    const [c, d] = res.trendSub.sub || [null, null];
+    const only = c != null && d != null ? (en ? ` for ${xn} = ${num(c)}–${num(d)}${u}` : ` im Bereich ${xn} = ${num(c)}–${num(d)}${u}`)
+      : c != null ? (en ? ` for ${xn} ≥ ${num(c)}${u}` : ` für ${xn} ≥ ${num(c)}${u}`)
+      : d != null ? (en ? ` for ${xn} ≤ ${num(d)}${u}` : ` für ${xn} ≤ ${num(d)}${u}`) : '';
+    bgT = en ? `A ${model} (${where}${lsq}) was subtracted from each curve${only}.` : `Von jeder Kurve wurde${only} ein ${model} abgezogen (${where}${lsq}).`;
   }
+  // Referenz abziehen (nach der Normierung)
+  const refT = refd.map(s => {
+    const f = s.refSub.f, ft = f === 1 ? '' : en ? ` scaled by ${num(f)}` : ` mit dem Faktor ${num(f)}`;
+    return en ? `${plainRich(s.refSub.from.legend)}${ft} was subtracted from ${plainRich(s.legend)}${normed ? ' after normalization' : ''} (linearly interpolated).`
+      : `Von ${plainRich(s.legend)} wurde ${plainRich(s.refSub.from.legend)}${ft}${normed ? ' nach der Normierung' : ''} abgezogen (linear interpoliert).`;
+  }).join(' ');
+  const offT = res.series.some(s => !s.hidden && s.look && s.look.offset) ? (en ? 'Curves are vertically offset for clarity.' : 'Die Kurven sind zur besseren Übersicht vertikal versetzt.') : '';
+  if (!normed) return [bgT, refT, offT].filter(Boolean).join(' ');
   const Z = num(n.to), w = Math.max(0, +n.w || 0);
   const [lo, hi] = res.normRange || [null, null];
   const range = lo != null && hi != null ? (en ? `in the range ${xn} = ${num(lo)}–${num(hi)}${u}` : `im Bereich ${xn} = ${num(lo)}–${num(hi)}${u}`)
@@ -3375,6 +3490,9 @@ function normMethodText(res, lang) {
   else if (n.mode === 'max') t = en
     ? `Each curve was normalized to its maximum ${range} (maximum = ${Z}).`
     : `Jede Kurve wurde auf ihr Maximum ${range} normiert (Maximum = ${Z}).`;
+  else if (n.mode === 'area') t = en
+    ? `Each curve was normalized to its integrated intensity ${range} (trapezoidal rule, area = ${Z}).`
+    : `Jede Kurve wurde auf ihre integrierte Intensität ${range} normiert (Trapezregel, Fläche = ${Z}).`;
   else t = en
     ? `Each curve was min–max normalized ${range}, y′ = (y − y_min) / (y_max − y_min)${zf}, so that its minimum corresponds to 0 and its maximum to ${Z}.`
     : `Jede Kurve wurde ${range} min-max-normiert, y′ = (y − y_min) / (y_max − y_min)${zf}, sodass ihr Minimum 0 und ihr Maximum ${Z} entspricht.`;
@@ -3386,8 +3504,7 @@ function normMethodText(res, lang) {
   for (const s of res.series.filter(s => s.normFrom && !s.hidden)) t += en
     ? ` ${plainRich(s.legend)} was scaled with the same factor${s.normShift ? ' and baseline' : ''} as ${plainRich(s.normFrom.legend)}.`
     : ` ${plainRich(s.legend)} wurde mit demselben Faktor${s.normShift ? ' und derselben Nulllinie' : ''} umgerechnet wie ${plainRich(s.normFrom.legend)}.`;
-  if (res.series.some(s => !s.hidden && s.look && s.look.offset)) t += en ? ' Curves are vertically offset for clarity.' : ' Die Kurven sind zur besseren Übersicht vertikal versetzt.';
-  return bgT + t;
+  return [bgT, t, refT, offT].filter(Boolean).join(' ');
 }
 $('#btnNormCopyDe').onclick = () => copyText($('#normMethodDe').textContent, 'Methodentext kopiert');
 $('#btnNormCopyEn').onclick = () => copyText($('#normMethodEn').textContent, 'Methodentext (englisch) kopiert');
@@ -4510,7 +4627,12 @@ function pythonCode() {
       // Grenzen aus Spalten werden mit verschoben, Abstände (Fehler + / −) bleiben
       const errC = ec && P.errCols.mode !== 'delta' ? [ec.hi, ec.lo].filter(Boolean) : [];
       const cols = [Y, ...errC].map(py).join(', ');
-      out.push(`    df.loc[g.index, [${cols}]] = df.loc[g.index, [${cols}]].sub(f(${xNum('g')}), axis=0)`);
+      const [sLo, sHi] = trendRange(sp, 'trendSLo', 'trendSHi'), dn = v => pyNum(dateX ? v / DAY : v);
+      const inS = [sLo != null && `(xg >= ${dn(sLo)})`, sHi != null && `(xg <= ${dn(sHi)})`].filter(Boolean).join(' & ');
+      if (!inS) out.push(`    df.loc[g.index, [${cols}]] = df.loc[g.index, [${cols}]].sub(f(${xNum('g')}), axis=0)`);
+      else out.push(`    xg = ${xNum('g')}`, `    with np.errstate(invalid="ignore", divide="ignore"):`,
+        `        bg = np.where(${inS}, f(xg), 0)   # nur zwischen X = ${normRangeText(sp, sLo, sHi)} abziehen`,
+        `    df.loc[g.index, [${cols}]] = df.loc[g.index, [${cols}]].sub(bg, axis=0)`);
       return out;
     }
     const [dLo, dHi] = trendDrawRange(sp), dn = v => pyNum(dateX ? v / DAY : v);
@@ -4528,6 +4650,7 @@ function pythonCode() {
     const n = P.norm, w = Math.max(0, +n.w || 0);
     const rng = res.normRange ? ` zwischen ${plainRich(X || 'x')} = ${normRangeText(sp, ...res.normRange)}` : '';
     L.push(`# Normierung: jede Reihe ${n.mode === 'max' ? 'an ihrem Maximum' + rng
+      : n.mode === 'area' ? 'auf ihre Fläche (Trapezregel)' + rng
       : n.mode === 'minmax' ? 'minus ihr Minimum, Maximum' + rng
       : `bei ${plainRich(X || 'x')} = ${pyNum(n.x)}${w > 0 ? ` (Mittel über ± ${pyNum(w)})` : ''}`} auf ${pyNum(n.to)}`
       + (res.normBase ? `, vorher Nulllinie (Mittel zwischen ${plainRich(X || 'x')} = ${normRangeText(sp, ...res.normBase)}) abgezogen` : ''));
@@ -4540,6 +4663,22 @@ function pythonCode() {
       if (!mask) { L.push(`# Faktor ${f}${s.normShift ? ` nach Abzug von ${pyNum(s.normShift)}` : ''} für ${plainRich(s.legend)} bitte von Hand ergänzen`); continue; }
       L.push(s.normShift ? `df.loc[${mask}, [${cols}]] = (df.loc[${mask}, [${cols}]] - ${pyNum(s.normShift)}) * ${f}` : `df.loc[${mask}, [${cols}]] *= ${f}`);
       if (dCols) L.push(`df.loc[${mask}, [${dCols}]] *= ${f}`);
+    }
+    L.push('');
+  }
+  // Referenz abziehen: Werte der Bezugsreihe (vor diesem Schritt) linear interpoliert, außerhalb ihrer X-Spanne NaN
+  const refS = res.series.filter(s => s.refSub && !s.hidden);
+  if (refS.length) {
+    const dateX = sp.xc && sp.xc.type === 'date', xv = c => dateX ? `${c}[${py(X)}].astype("int64")` : `${c}[${py(X)}]`;
+    const errC = ec && P.errCols.mode !== 'delta' ? [ec.hi, ec.lo].filter(Boolean) : [];
+    const cols = [Y, ...errC].map(py).join(', ');
+    L.push('# Referenz abziehen (nach der Normierung)', 'df0 = df.copy()');
+    for (const s of refS) {
+      const mask = maskOf(s), rm = maskOf(s.refSub.from), f = s.refSub.f;
+      if (!mask || !rm || mask === ':' || rm === ':') { L.push(`# ${plainRich(s.legend)} − ${pyNum(f)} × ${plainRich(s.refSub.from.legend)} bitte von Hand ergänzen`); continue; }
+      L.push(`ref = df0.loc[${rm}].dropna(subset=[${py(X)}, ${py(Y)}]).sort_values(${py(X)})`,
+        `r = np.interp(${xv(`df.loc[${mask}]`)}, ${xv('ref')}, ref[${py(Y)}], left=np.nan, right=np.nan)`,
+        `df.loc[${mask}, [${cols}]] = df.loc[${mask}, [${cols}]].sub(${f === 1 ? 'r' : `${pyNum(f)} * r`}, axis=0)   # ${plainRich(s.legend)} − ${pyNum(f)} × ${plainRich(s.refSub.from.legend)}`);
     }
     L.push('');
   }
@@ -4733,7 +4872,11 @@ function sanitizeP(o) {
   }
   if (!TYPE_INFO[p.type]) p.type = 'line';
   if (!['merge', 'separate'].includes(p.fileCols)) p.fileCols = 'merge';
-  if (!['none', 'x', 'max', 'minmax'].includes(p.norm.mode)) p.norm.mode = 'none';
+  if (!NORM_MODES.includes(p.norm.mode)) p.norm.mode = 'none';
+  const rs = p.refSub;
+  p.refSub = rs && typeof rs === 'object' && !Array.isArray(rs) ? Object.fromEntries(Object.entries(rs)
+    .filter(([k, v]) => v && typeof v.ref === 'string' && v.ref && v.ref !== k)
+    .map(([k, v]) => [k, { ref: v.ref, f: isFinite(v.f) && v.f !== null ? +v.f : 1 }])) : {};
   if (!TREND_TYPES.includes(p.trendType)) p.trendType = 'lin';
   if (!TREND_DRAW.includes(p.trendDraw)) p.trendDraw = 'fit';
   p.trendDeg = isFinite(p.trendDeg) ? Math.max(2, Math.min(6, Math.round(p.trendDeg))) : 2;
