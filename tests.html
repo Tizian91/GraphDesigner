@@ -423,6 +423,36 @@ document.getElementById('app').onload = async () => {
     check('PNG: Höhe 6 cm bei 300 dpi (±1 px)', Math.abs(ph - 6 / 2.54 * 300) <= 1, true);
     check('PNG: pHYs-Block mit 300 dpi', [String.fromCharCode(...png.subarray(37, 41)), Math.round(ppm * 0.0254)], ['pHYs', 300]);
     check('PNG: Breite laut Datei in cm', Math.round(pw / (ppm / 100) * 100) / 100, 8.5, 0.002);
+    // Trendlinien: Modelle (exakte Daten müssen exakt wiedergefunden werden)
+    const fitT = (pts, type, deg) => { const r = w.fitTrend(pts, type, deg); return r && { ...r, f: undefined }; };
+    const xs5 = [1, 2, 3, 4, 5];
+    const tp = fitT(xs5.map(x => [x, 3 * x ** -2]), 'pow');
+    check('Trend Potenz: y = 3·x^−2', [tp.A, tp.b, tp.r2], [3, -2, 1], 1e-9);
+    const te = fitT(xs5.map(x => [x, 2 * Math.exp(0.5 * x)]), 'exp');
+    check('Trend exponentiell: y = 2·e^(0,5x)', [te.A, te.b, te.r2], [2, 0.5, 1], 1e-9);
+    const tl = fitT(xs5.map(x => [x, 4 * Math.log(x) + 1]), 'log');
+    check('Trend logarithmisch: y = 4·ln x + 1', [tl.a, tl.b, tl.r2], [4, 1, 1], 1e-9);
+    const tq = fitT([500, 505, 510, 515, 520].map(x => [x, 0.01 * (x - 510) ** 2 + 3]), 'poly', 2);
+    check('Trend Polynom Grad 2 bei großen X (eV)', [tq.c[2], -tq.c[1] / (2 * tq.c[2]), tq.r2], [0.01, 510, 1], 1e-6);
+    check('Trend Polynom: wertet zentriert genau aus', w.fitTrend([500, 505, 510, 515, 520].map(x => [x, 0.01 * (x - 510) ** 2 + 3]), 'poly', 2).f(510), 3, 1e-9);
+    check('Trend Polynom: zu wenige Punkte', w.fitTrend([[0, 1], [1, 2]], 'poly', 2), null);
+    check('Trend exponentiell: y ≤ 0 fällt weg', fitT([[0, -1], [1, 2], [2, 4]], 'exp').dropped, 1);
+    check('Trend linear wie linReg', (r => [r.a, r.b])(fitT([[0, 1], [1, 3], [2, 4]], 'lin')), (r => [r.a, r.b])(w.linReg([[0, 1], [1, 3], [2, 4]])));
+    // Trendlinie im Diagramm: nur im X-Bereich angepasst
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='x;y\\n0;0\\n1;2\\n2;4\\n3;6\\n4;50\\n5;80';tIdx=0;parseSrc();
+      Object.assign(P,{type:'scatter',x:'x',ys:['y'],trend:true,trendLo:'0',trendHi:'3'});renderNow()`);
+    check('Trend nur zwischen X = 0 und 3', ev(`R.plot.svg.includes('>y = 2·x + 0, R² = 1,000<')`), true);
+    ev(`P.trendType='pow';P.trendLo='1';renderNow()`);
+    check('Trend Potenz: Exponent hochgestellt', ev(`[R.plot.svg.includes('>y = 2·x<'), R.plot.svg.includes('>1<')]`), [true, true]);
+    ev(`P.trendLo='';renderNow()`);
+    check('Trend Potenz: Hinweis auf x ≤ 0', ev(`R.plot.notes.includes('Trendlinie ohne Punkte mit x ≤ 0 oder y ≤ 0: y (1)')`), true);
+    ev(`P.trendLo='7';P.trendHi='9';renderNow()`);
+    check('Trend: kein Punkt im Bereich → Hinweis', ev(`R.plot.notes.includes('keine Trendlinie (zu wenige passende Punkte im Bereich): y')`), true);
+    ev(`P.trendType='pow';P.trendLo='1';P.trendHi='3';P.trendDraw='axis'`);
+    const pyT = ev('pythonCode()');
+    check('Python: Trend im Bereich, Potenzgesetz', ['g = g[(g["x"] >= 1) & (g["x"] <= 3)]', 'b, lnA = np.polyfit(np.log(x[m]), np.log(y[m]), 1)', 'xs = np.linspace(*ax.get_xlim(), 200)'].map(s => pyT.includes(s)), [true, true, true]);
+    check('Trend im Projekt geprüft', ev(`(p => [p.trendType, p.trendDeg, p.trendDraw, p.trendLo])(sanitizeP({trendType:'kubisch',trendDeg:9,trendDraw:'x',trendLo:'1'}))`), ['lin', 6, 'fit', '1']);
+    ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));
     check('Excel: zwei Tabellenblätter', ev('wb.SheetNames'), ['Temperatur', 'Niederschlag']);

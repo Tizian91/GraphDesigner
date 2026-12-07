@@ -204,7 +204,17 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
         <p class="hint" id="hintErrCols"></p>
       </div>
       <div class="row" id="rowLineOpts"><label><input type="checkbox" data-p="sortX"> X sortieren</label><label><input type="checkbox" data-p="connectGaps"> Lücken verbinden</label></div>
-      <div class="row" id="rowTrend"><label><input type="checkbox" data-p="trend"> Trendlinie (linear)</label><label><input type="checkbox" data-p="trendEq"> Gleichung und R²</label></div>
+      <div id="trendBox">
+        <div class="row"><label><input type="checkbox" data-p="trend"> Trendlinie</label>
+          <select data-p="trendType" id="trendType"><option value="lin">linear</option><option value="poly">Polynom</option><option value="exp">exponentiell</option><option value="log">logarithmisch</option><option value="pow">Potenz</option></select>
+          <span id="spTrendDeg" style="display:flex;align-items:center;gap:6px"><span>Grad</span><input type="number" min="2" max="6" step="1" data-p="trendDeg" style="width:44px"></span></div>
+        <div id="trendOpts">
+          <div class="row"><span title="Die Trendlinie nur aus den Punkten in diesem X-Bereich berechnen, z. B. den Untergrund vor einer Kante. Leer = offen, beide leer = ganze Reihe">angepasst im Bereich X</span><input data-p="trendLo" placeholder="alle" style="width:60px" title="Untere Grenze; leer = ab dem ersten Punkt"><span>und</span><input data-p="trendHi" placeholder="alle" style="width:60px" title="Obere Grenze; leer = bis zum letzten Punkt"></div>
+          <div class="row"><span>Linie zeichnen</span><select data-p="trendDraw"><option value="fit">im Anpassungsbereich</option><option value="series">über die ganze Reihe</option><option value="axis">über die ganze X-Achse</option></select></div>
+          <div class="row"><label title="Gleichung mit 4 gültigen Stellen; R² = 1 − Σ(y − ŷ)² / Σ(y − ȳ)² aus den Punkten im Anpassungsbereich"><input type="checkbox" data-p="trendEq"> Gleichung und R² anzeigen</label></div>
+          <p class="hint" id="trendInfo"></p>
+        </div>
+      </div>
       <div id="normBox">
         <div class="sub">Normierung</div>
         <div class="row"><span>Jede Reihe normieren</span><select data-p="norm.mode"><option value="none">aus</option><option value="x">an einem X-Wert</option><option value="max">auf ihr Maximum</option><option value="minmax">Minimum → 0, Maximum → Zielwert</option></select></div>
@@ -615,6 +625,8 @@ const SIZES = [['Einspaltig 8,5 cm', 8.5, 6], ['Zweispaltig 17 cm', 17, 10], ['F
 const freshP = () => ({
   type: 'line', x: '', ys: [], hue: '', style: '', size: '', hueBins: 0, useHeader: true,
   agg: 'mean', err: 'none', errStyle: 'band', sortX: true, connectGaps: false, trend: false, trendEq: true,
+  // Trendlinie: Modell (TREND_TYPES), Grad beim Polynom, Anpassung zwischen trendLo und trendHi (leer = offen), gezeichnet über TREND_DRAW
+  trendType: 'lin', trendDeg: 2, trendLo: '', trendHi: '', trendDraw: 'fit',
   bar: { stat: 'value', mode: 'dodge', orient: 'v', order: 'data', base: 0, zero: true },
   hist: { binMode: 'fd', bins: 10, width: 1, stat: 'count', multiple: 'layer' },
   box: { fliers: true, inner: 'box', norm: 'area' },
@@ -1062,6 +1074,83 @@ function linReg(pts) {
   const a = sxy / sxx, b = my - a * mx;
   return { a, b, r2: syy ? sxy * sxy / (sxx * syy) : 1 };
 }
+// Kleinste Quadrate für ein Polynom vom Grad deg; Koeffizienten c[0] + c[1]·x + … (x vorher zentriert und skaliert, sonst schlecht konditioniert)
+function polyFit(pts, deg) {
+  const n = pts.length, m = deg + 1;
+  if (n < m) return null;
+  const xm = mean(pts.map(p => p[0])), xs = Math.max(...pts.map(p => Math.abs(p[0] - xm))) || 1;
+  const A = Array.from({ length: m }, () => new Array(m + 1).fill(0));
+  for (const [x, y] of pts) {
+    const u = (x - xm) / xs, pw = [1];
+    for (let k = 1; k < 2 * m; k++) pw.push(pw[k - 1] * u);
+    for (let i = 0; i < m; i++) { for (let j = 0; j < m; j++) A[i][j] += pw[i + j]; A[i][m] += pw[i] * y; }
+  }
+  for (let c = 0; c < m; c++) {   // Gauß mit Spaltenpivot
+    let p = c; for (let r = c + 1; r < m; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (Math.abs(A[p][c]) < 1e-12 * n) return null;
+    [A[c], A[p]] = [A[p], A[c]];
+    for (let r = 0; r < m; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k <= m; k++) A[r][k] -= f * A[c][k]; }
+  }
+  const cu = A.map((r, i) => r[m] / r[i]);
+  // Zurück auf x: Σ cu_k ((x − xm)/xs)^k ausmultiplizieren
+  const c = new Array(m).fill(0);
+  for (let k = 0; k < m; k++) {
+    let bin = 1;
+    for (let j = 0; j <= k; j++) { c[j] += cu[k] / xs ** k * bin * (-xm) ** (k - j); bin = bin * (k - j) / (j + 1); }
+  }
+  return { c, cu, xm, xs };
+}
+// Trendlinie anpassen. type: lin, poly (Grad deg), exp (y = A·e^(b·x)), log (y = a·ln x + b), pow (y = A·x^b).
+// exp, log und pow werden wie in Excel und numpy.polyfit linearisiert angepasst; Punkte außerhalb des Definitionsbereichs fallen weg.
+// R² immer aus den ursprünglichen y-Werten: 1 − Σ(y − ŷ)² / Σ(y − ȳ)².
+const TREND_TYPES = ['lin', 'poly', 'exp', 'log', 'pow'], TREND_DRAW = ['fit', 'series', 'axis'];
+const TREND_PLOT_TYPES = ['line', 'scatter', 'linept'];
+const TREND_INFO = {
+  lin: 'y = a·x + b, kleinste Quadrate.',
+  poly: 'y = c₀ + c₁·x + … + cₙ·xⁿ, kleinste Quadrate. Hohe Grade schwingen außerhalb der Daten stark.',
+  exp: 'y = A·eᵇˣ, angepasst als Gerade durch ln y (wie Excel). Nur Punkte mit y > 0.',
+  log: 'y = a·ln(x) + b, angepasst als Gerade über ln x (wie Excel). Nur Punkte mit x > 0.',
+  pow: 'y = A·xᵇ, angepasst als Gerade im doppelt-logarithmischen Maßstab (wie Excel), z. B. Untergrund A·E⁻ʳ vor einer EELS-Kante. Nur Punkte mit x > 0 und y > 0.'
+};
+function fitTrend(pts, type, deg) {
+  const ok = { exp: p => p[1] > 0, log: p => p[0] > 0, pow: p => p[0] > 0 && p[1] > 0 }[type];
+  const use = ok ? pts.filter(ok) : pts, dropped = pts.length - use.length;
+  let f, par;
+  if (type === 'poly') {
+    const d = Math.max(2, Math.min(6, Math.round(deg) || 2)), pf = polyFit(use, d);
+    if (!pf) return null;
+    f = x => pf.cu.reduceRight((acc, ci) => acc * (x - pf.xm) / pf.xs + ci, 0); par = { c: pf.c };
+  } else {
+    const L = type === 'exp' ? use.map(([x, y]) => [x, Math.log(y)]) : type === 'log' ? use.map(([x, y]) => [Math.log(x), y])
+      : type === 'pow' ? use.map(([x, y]) => [Math.log(x), Math.log(y)]) : use;
+    const lr = linReg(L); if (!lr) return null;
+    const { a, b } = lr;
+    if (type === 'exp') { const A = Math.exp(b); f = x => A * Math.exp(a * x); par = { A, b: a }; }
+    else if (type === 'log') { f = x => x > 0 ? a * Math.log(x) + b : NaN; par = { a, b }; }
+    else if (type === 'pow') { const A = Math.exp(b); f = x => x > 0 ? A * x ** a : NaN; par = { A, b: a }; }
+    else { f = x => a * x + b; par = { a, b }; }
+  }
+  const my = mean(use.map(p => p[1]));
+  let ssr = 0, sst = 0;
+  for (const [x, y] of use) { ssr += (y - f(x)) ** 2; sst += (y - my) ** 2; }
+  return { type, f, ...par, r2: sst ? 1 - ssr / sst : 1, n: use.length, dropped };
+}
+// Gleichung als Text; Hochstellungen als $^{…}$ (wird immer als Formel gesetzt)
+function trendEqText(tr, sig) {
+  const pm = v => (v < 0 ? ' − ' : ' + ') + sig(Math.abs(v)), sup = s => `$^{\\text{${s}}}$`;
+  if (tr.type === 'poly') {
+    const terms = [];
+    for (let k = tr.c.length - 1; k >= 0; k--) {
+      const v = tr.c[k], xp = k === 0 ? '' : k === 1 ? '·x' : '·x' + supStr(k);
+      terms.push(terms.length ? pm(v) + xp : sig(v) + xp);
+    }
+    return 'y = ' + terms.join('');
+  }
+  if (tr.type === 'exp') return `y = ${sig(tr.A)}·e${sup(sig(tr.b) + '·x')}`;
+  if (tr.type === 'pow') return `y = ${sig(tr.A)}·x${sup(sig(tr.b))}`;
+  if (tr.type === 'log') return `y = ${sig(tr.a)}·ln(x)${pm(tr.b)}`;
+  return `y = ${sig(tr.a)}·x${pm(tr.b)}`;
+}
 
 /* ---------- Pipeline: Filter → lange Form → Gruppen → Aggregation → Reihen ---------- */
 const TYPE_INFO = {
@@ -1415,6 +1504,14 @@ function normRange(sp) {
   const kind = sp.xc.type === 'date' ? 'date' : 'lin';
   const pick = (own, ax) => parseUser(own, kind) ?? parseUser(ax, kind);
   let lo = pick(P.norm.lo, S.xMin), hi = pick(P.norm.hi, S.xMax);
+  if (lo != null && hi != null && lo > hi) [lo, hi] = [hi, lo];
+  return [lo, hi];
+}
+// X-Bereich, in dem die Trendlinie angepasst wird (leer = offen, beide leer = ganze Reihe). Nur bei Zahlen oder Datum auf der X-Achse.
+function trendRange(sp) {
+  if (sp.xCat || !sp.xc || (sp.xc.type !== 'num' && sp.xc.type !== 'date')) return [null, null];
+  const kind = sp.xc.type === 'date' ? 'date' : 'lin';
+  let lo = parseUser(P.trendLo, kind), hi = parseUser(P.trendHi, kind);
   if (lo != null && hi != null && lo > hi) [lo, hi] = [hi, lo];
   return [lo, hi];
 }
@@ -1978,11 +2075,22 @@ function buildPlot(res, preview) {
     if (t === 'area') sticky.y = 0;
   }
   // Trendlinien
+  // Angepasst wird im X-Bereich [lo, hi]; bei Datum mit x in Tagen, damit die Koeffizienten lesbar bleiben
   const trends = [];
-  if (P.trend && ['line', 'scatter', 'linept'].includes(t)) for (const s of vis) {
-    const pts = s.pts.filter(p => p.y != null && p.x != null).map(p => [p.x, p.y]);
-    const lr = linReg(pts);
-    if (lr) trends.push({ s, ...lr, off: s.look.offset, x0: minOf(pts.map(p => p[0])), x1: maxOf(pts.map(p => p[0])) });
+  if (P.trend && TREND_PLOT_TYPES.includes(t)) {
+    const [lo, hi] = trendRange(sp), xd = sp.xc && sp.xc.type === 'date' ? DAY : 1;
+    const noFit = [], dropped = [];
+    for (const s of vis) {
+      const all = s.pts.filter(p => p.y != null && p.x != null && isFinite(p.y));
+      const pts = all.filter(p => (lo == null || p.x >= lo) && (hi == null || p.x <= hi)).map(p => [p.x / xd, p.y]);
+      const ft = fitTrend(pts, P.trendType, P.trendDeg);
+      if (!ft) { if (all.length) noFit.push(plainRich(s.legend)); continue; }
+      if (ft.dropped) dropped.push(`${plainRich(s.legend)} (${ft.dropped})`);
+      const fx = pts.map(p => p[0] * xd), ax = all.map(p => p.x);
+      trends.push({ s, ...ft, xd, off: s.look.offset, fit: [minOf(fx), maxOf(fx)], ser: [minOf(ax), maxOf(ax)] });
+    }
+    if (noFit.length) notes.push(`keine Trendlinie (zu wenige passende Punkte${lo != null || hi != null ? ' im Bereich' : ''}): ${noFit.join(', ')}`);
+    if (dropped.length) notes.push(`Trendlinie ohne Punkte mit ${{ exp: 'y ≤ 0', log: 'x ≤ 0', pow: 'x ≤ 0 oder y ≤ 0' }[P.trendType]}: ${dropped.join(', ')}`);
   }
 
   /* --- 2. Achsen festlegen --- */
@@ -2291,14 +2399,25 @@ function buildPlot(res, preview) {
   // Trendlinien
   const eqLines = [];
   for (const tr of trends) {
-    const w = lw(Math.max(1, tr.s.look.lw * 0.8)), axis = tr.s.look.axis;
-    const n = AX.x.kind === 'log' ? 40 : 2, pts = [];
-    for (let i = 0; i < n; i++) { const x = tr.x0 + (tr.x1 - tr.x0) * i / (n - 1); pts.push(ptCV(x, tr.a * x + tr.b + tr.off, axis)); }
-    body.push(el('path', { d: pathD(pts), stroke: darker(tr.s.look.color, 0.15), 'stroke-width': w, 'stroke-dasharray': dashArr('dashed', w), fill: 'none' }));
+    const w = lw(Math.max(1, tr.s.look.lw * 0.8)), axis = tr.s.look.axis, yAx = axis === 'y2' && AX.y2 ? AX.y2 : AX.y;
+    // Gezeichnet im Fitbereich, über die ganze Reihe oder über die ganze X-Achse (dann auch außerhalb der Daten)
+    let [x0, x1] = P.trendDraw === 'axis' ? [AX.x.d0, AX.x.d1] : P.trendDraw === 'series' ? tr.ser : tr.fit;
+    const xlog = AX.x.kind === 'log';
+    if (xlog || tr.type === 'log' || tr.type === 'pow') { if (x1 <= 0) continue; if (x0 <= 0) x0 = x1 * 1e-6; }
+    const n = tr.type === 'lin' && !xlog ? 2 : 160, segs = [[]];
+    for (let i = 0; i < n; i++) {
+      const q = i / (n - 1), x = xlog ? x0 * (x1 / x0) ** q : x0 + (x1 - x0) * q, y = tr.f(x / tr.xd) + tr.off;
+      const c = isFinite(y) && !(yAx.kind === 'log' && y <= 0) ? ptCV(x, y, axis) : null;
+      if (!c || !(Math.abs(c[0]) < 1e5 && Math.abs(c[1]) < 1e5)) { if (segs[segs.length - 1].length) segs.push([]); continue; }   // weit außerhalb: Lücke
+      segs[segs.length - 1].push(c);
+    }
+    const d = segs.filter(g => g.length > 1).map(pathD).join('');
+    if (d) body.push(el('path', { d, stroke: darker(tr.s.look.color, 0.15), 'stroke-width': w, 'stroke-dasharray': dashArr('dashed', w), fill: 'none' }));
     if (P.trendEq) {
-      const xs = AX.x.kind === 'date' ? ' (x in Tagen)' : '', a = AX.x.kind === 'date' ? tr.a * DAY : tr.a;
-      const sig = v => fmtNum(r12(+v.toPrecision(4)), -1);
-      eqLines.push({ color: tr.s.look.color, text: `${trends.length > 1 ? tr.s.legend + ': ' : ''}y = ${sig(a)}·x ${tr.b < 0 ? '−' : '+'} ${sig(Math.abs(tr.b))}${xs}, R² = ${fmtNum(tr.r2, 3)}` });
+      // 4 gültige Stellen; sehr große oder kleine Koeffizienten (z. B. A beim Potenzgesetz) als a × 10ⁿ
+      const sig = v => { const r = +v.toPrecision(4); return r && (Math.abs(r) >= 1e5 || Math.abs(r) < 1e-3) ? fmtNum(r, -1, true) : fmtNum(r12(r), -1); };
+      const name = trends.length > 1 ? plainRich(tr.s.legend).replace(/\$/g, '\\$') + ': ' : '';
+      eqLines.push({ color: tr.s.look.color, text: `${name}${trendEqText(tr, sig)}${tr.xd !== 1 ? ' (x in Tagen)' : ''}, R² = ${fmtNum(tr.r2, 3)}` });
     }
   }
 
@@ -2407,11 +2526,14 @@ function buildPlot(res, preview) {
 
   // Gleichungen der Trendlinien
   if (eqLines.length) {
-    const f = fontObj(S.legendSize * cf, S.legendBold), lh = f.px * 1.3, w = maxOf(eqLines.map(e => tw(e.text, f))) + f.px;
-    const leftSide = !(S.legendPos === 'ul' || (S.legendPos === 'best' && legBox && legBox.corner === 'ul'));
-    const x = leftSide ? rect.x0 + f.px * 0.5 : rect.x1 - w - f.px * 0.5, y = rect.y0 + f.px * 0.5;
-    out.push(el('rect', { x, y, width: w, height: lh * eqLines.length + f.px * 0.4, fill: S.plotBg, 'fill-opacity': 0.8, rx: f.px * 0.2 }));
-    eqLines.forEach((e, i) => out.push(svgText(x + f.px * 0.5, y + f.px * 0.2 + lh * (i + 0.5) + baselineOff(f), e.text, f, darker(e.color, 0.2))));
+    const math0 = S.math; S.math = true;   // Hochstellungen (e^…, x^…) immer als Formel setzen, auch wenn Formeln sonst aus sind
+    try {
+      const f = fontObj(S.legendSize * cf, S.legendBold), lh = f.px * 1.3, w = maxOf(eqLines.map(e => tw(e.text, f))) + f.px;
+      const leftSide = !(S.legendPos === 'ul' || (S.legendPos === 'best' && legBox && legBox.corner === 'ul'));
+      const x = leftSide ? rect.x0 + f.px * 0.5 : rect.x1 - w - f.px * 0.5, y = rect.y0 + f.px * 0.5;
+      out.push(el('rect', { x, y, width: w, height: lh * eqLines.length + f.px * 0.4, fill: S.plotBg, 'fill-opacity': 0.8, rx: f.px * 0.2 }));
+      eqLines.forEach((e, i) => out.push(svgText(x + f.px * 0.5, y + f.px * 0.2 + lh * (i + 0.5) + baselineOff(f), e.text, f, darker(e.color, 0.2))));
+    } finally { S.math = math0; }
   }
 
   // Legende
@@ -2900,7 +3022,11 @@ function updateVisibility() {
   show('#hmBox', t === 'heatmap');
   show('#statBox', !['hist', 'box', 'violin'].includes(t) && !(t === 'bar' && P.bar.stat !== 'value'));
   show('#rowLineOpts', xy);
-  show('#rowTrend', ['line', 'scatter', 'linept'].includes(t));
+  show('#trendBox', TREND_PLOT_TYPES.includes(t));
+  show('#trendOpts', P.trend);
+  show('#spTrendDeg', P.trendType === 'poly');
+  $('#trendType').disabled = !P.trend;
+  $('#trendInfo').textContent = TREND_INFO[P.trendType] || '';
   show('#normBox', NORM_TYPES.includes(t));
   show('#rowNormX', P.norm.mode === 'x');
   show('#rowNormRange', P.norm.mode === 'max' || P.norm.mode === 'minmax');
@@ -4362,10 +4488,31 @@ function pythonCode() {
     if (order) L.push(`tab = tab.reindex(${order})`);
     L.push(`sns.heatmap(tab, annot=${P.hm.annot ? 'True' : 'False'}, fmt=${py(P.hm.dec >= 0 ? `.${P.hm.dec}f` : '.3g')}, cmap=${py(S.seqPal + (S.seqRev ? '_r' : ''))}, ax=ax)`);
   }
-  if (P.trend && ['line', 'scatter', 'linept'].includes(t)) {
-    L.push('', '# Lineare Trendlinie je Gruppe', `for name, g in (df.groupby(${py(H)}) if ${H ? 'True' : 'False'} else [("", df)]):`,
-      `    g = g.dropna(subset=[${py(X)}, ${py(Y)}])`, `    a, b = np.polyfit(g[${py(X)}], g[${py(Y)}], 1)`,
-      `    xs = np.array([g[${py(X)}].min(), g[${py(X)}].max()])`, '    ax.plot(xs, a * xs + b, "--", lw=1.2)');
+  if (P.trend && TREND_PLOT_TYPES.includes(t)) {
+    const [lo, hi] = trendRange(sp), dateX = sp.xc && sp.xc.type === 'date', deg = Math.max(2, Math.min(6, Math.round(P.trendDeg) || 2));
+    const name = { lin: 'Lineare', poly: `Polynom-(Grad ${deg})`, exp: 'Exponentielle', log: 'Logarithmische', pow: 'Potenz-' }[P.trendType];
+    const fit = {
+      lin: ['m = np.isfinite(x)', 'c = np.polyfit(x[m], y[m], 1)', 'f = lambda x: np.polyval(c, x)'],
+      poly: ['m = np.isfinite(x)', `c = np.polyfit(x[m], y[m], ${deg})`, 'f = lambda x: np.polyval(c, x)'],
+      exp: ['m = y > 0', 'b, lnA = np.polyfit(x[m], np.log(y[m]), 1)', 'f = lambda x: np.exp(lnA + b * x)'],
+      log: ['m = x > 0', 'a, b = np.polyfit(np.log(x[m]), y[m], 1)', 'f = lambda x: a * np.log(np.where(x > 0, x, np.nan)) + b'],
+      pow: ['m = (x > 0) & (y > 0)', 'b, lnA = np.polyfit(np.log(x[m]), np.log(y[m]), 1)', 'f = lambda x: np.exp(lnA) * np.where(x > 0, x, np.nan) ** b']
+    }[P.trendType];
+    const cv = v => dateX ? `pd.Timestamp(${py(new Date(v).toISOString().slice(0, 19))})` : pyNum(v);
+    const rng = [lo != null && `(g[${py(X)}] >= ${cv(lo)})`, hi != null && `(g[${py(X)}] <= ${cv(hi)})`].filter(Boolean).join(' & ');
+    const x0 = dateX ? null : parseUser(S.xMin), x1 = dateX ? null : parseUser(S.xMax);
+    const xs = { fit: 'x[m].min(), x[m].max()', series: 'xa.min(), xa.max()', axis: x0 != null && x1 != null ? `${pyNum(x0)}, ${pyNum(x1)}` : '*ax.get_xlim()' }[P.trendDraw];
+    // Datum: x in Tagen seit 1970 (wie in der Vorschau und wie matplotlibs Datumszahlen)
+    const xNum = c => dateX ? `((${c}[${py(X)}] - pd.Timestamp(0)) / pd.Timedelta(days=1)).to_numpy(float)` : `${c}[${py(X)}].to_numpy(float)`;
+    L.push('', `# ${name}Trendlinie je Gruppe${rng ? `, angepasst zwischen X = ${normRangeText(sp, lo, hi)}` : ''}${dateX ? ' (x in Tagen seit 1970)' : ''}`,
+      `for name, g in (df.groupby(${py(H)}) if ${H ? 'True' : 'False'} else [("", df)]):`,
+      `    g = g.dropna(subset=[${py(X)}, ${py(Y)}])`,
+      `    xa = ${xNum('g')}`,
+      ...(rng ? [`    g = g[${rng}]`] : []),
+      `    x, y = ${xNum('g')}, g[${py(Y)}].to_numpy(float)`,
+      ...fit.map(s => '    ' + s),
+      `    xs = np.${S.xScale === 'log' && !dateX ? 'geomspace' : 'linspace'}(${xs}, 200)`,
+      '    ax.plot(xs, f(xs), "--", lw=1.2)');
   }
   // Achsen
   L.push('');
@@ -4504,6 +4651,9 @@ function sanitizeP(o) {
   if (!TYPE_INFO[p.type]) p.type = 'line';
   if (!['merge', 'separate'].includes(p.fileCols)) p.fileCols = 'merge';
   if (!['none', 'x', 'max', 'minmax'].includes(p.norm.mode)) p.norm.mode = 'none';
+  if (!TREND_TYPES.includes(p.trendType)) p.trendType = 'lin';
+  if (!TREND_DRAW.includes(p.trendDraw)) p.trendDraw = 'fit';
+  p.trendDeg = isFinite(p.trendDeg) ? Math.max(2, Math.min(6, Math.round(p.trendDeg))) : 2;
   for (const k of ['x', 'w', 'to']) if (!isFinite(p.norm[k])) p.norm[k] = freshP().norm[k];
   const same = p.norm.same;
   p.norm.same = same && !Array.isArray(same) ? Object.fromEntries(Object.entries(same).filter(([k, v]) => typeof v === 'string' && v && v !== k)) : {};
