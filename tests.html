@@ -450,7 +450,26 @@ document.getElementById('app').onload = async () => {
     check('Trend: kein Punkt im Bereich → Hinweis', ev(`R.plot.notes.includes('keine Trendlinie (zu wenige passende Punkte im Bereich): y')`), true);
     ev(`P.trendType='pow';P.trendLo='1';P.trendHi='3';P.trendDraw='axis'`);
     const pyT = ev('pythonCode()');
-    check('Python: Trend im Bereich, Potenzgesetz', ['g = g[(g["x"] >= 1) & (g["x"] <= 3)]', 'b, lnA = np.polyfit(np.log(x[m]), np.log(y[m]), 1)', 'xs = np.linspace(*ax.get_xlim(), 200)'].map(s => pyT.includes(s)), [true, true, true]);
+    check('Python: Trend im Bereich, Potenzgesetz', ['gf = g[(g["x"] >= 1) & (g["x"] <= 3)]', 'b, lnA = np.polyfit(np.log(x[m]), np.log(y[m]), 1)', 'xs = np.linspace(*ax.get_xlim(), 200)'].map(s => pyT.includes(s)), [true, true, true]);
+    // Eigener Zeichenbereich, unabhängig vom Anpassungsbereich
+    ev(`P.trendType='lin';P.trendLo='0';P.trendHi='3';P.trendDraw='range';P.trendDLo='0';P.trendDHi='5';renderNow()`);
+    check('Trend: eigener Zeichenbereich im Python-Code', ev('pythonCode()').includes('xs = np.linspace(0, 5, 200)'), true);
+    ev(`P.trendDHi='';renderNow()`);
+    check('Trend: leere Grenze = Ende der Reihe', ev('pythonCode()').includes('xs = np.linspace(0, xa.max(), 200)'), true);
+    check('Trend: Zeichenbereich im Projekt geprüft', ev(`(p => [p.trendDraw, p.trendDLo])(sanitizeP({trendDraw:'range',trendDLo:'2'}))`), ['range', '2']);
+    // Untergrundkorrektur: Trendlinie (angepasst zwischen X = 0 und 3) von der Reihe abziehen, danach normieren
+    ev(`P.trendDraw='fit';P.trendSub=true;renderNow()`);
+    check('Untergrund abgezogen', ev(`R.res.series[0].pts.map(p => +p.y.toFixed(9))`), [0, 0, 0, 0, 42, 70]);
+    check('Untergrund: Gleichung gekennzeichnet', ev(`R.plot.svg.includes('>Untergrund (abgezogen): y = 2·x + 0, R² = 1,000<')`), true);
+    check('Methodentext: Untergrund', ev(`normMethodText(R.res, 'de')`), 'Von jeder Kurve wurde ein linearer Untergrund (a·x + b) abgezogen (angepasst im Bereich x = 0–3, kleinste Quadrate).');
+    ev(`Object.assign(P.norm,{mode:'max',to:1,lo:'',hi:''});renderNow()`);
+    check('Untergrund zuerst, dann normiert', ev(`R.res.series[0].pts.map(p => +p.y.toFixed(9))`), [0, 0, 0, 0, 0.6, 1]);
+    check('Methodentext: Untergrund, dann Normierung', ev(`normMethodText(R.res, 'de').startsWith('Von jeder Kurve wurde ein linearer Untergrund (a·x + b) abgezogen (angepasst im Bereich x = 0–3, kleinste Quadrate). Jede Kurve wurde auf ihr Maximum')`), true);
+    const pySub = ev('pythonCode()');
+    check('Python: Untergrund vor der Normierung abgezogen', [pySub.includes('df.loc[g.index, ["y"]] = df.loc[g.index, ["y"]].sub(f(g["x"].to_numpy(float)), axis=0)'),
+      pySub.indexOf('.sub(f(') < pySub.indexOf('# Normierung'), pySub.includes('ax.plot(xs, f(xs)')], [true, true, false]);
+    ev(`P.trendType='pow';P.trendLo='';P.trendHi='';renderNow()`);
+    check('Untergrund Potenzgesetz bei x = 0 nicht definiert → Lücke, Hinweis', [ev(`R.res.series[0].pts[0].y`), ev(`R.res.notes.includes('Untergrund dort nicht definiert, Punkte weggelassen: y')`)], [null, true]);
     check('Trend im Projekt geprüft', ev(`(p => [p.trendType, p.trendDeg, p.trendDraw, p.trendLo])(sanitizeP({trendType:'kubisch',trendDeg:9,trendDraw:'x',trendLo:'1'}))`), ['lin', 6, 'fit', '1']);
     ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     // Excel über SheetJS
