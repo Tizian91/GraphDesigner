@@ -224,7 +224,8 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
         <div class="row"><span>Jede Reihe normieren</span><select data-p="norm.mode"><option value="none">aus</option><option value="x">an einem X-Wert</option><option value="max">auf ihr Maximum</option><option value="minmax">Minimum → 0, Maximum → Zielwert</option><option value="area">auf die Fläche im Bereich</option></select></div>
         <div class="row" id="rowNormX"><span>bei X =</span><input type="number" step="any" data-p="norm.x" style="width:80px" title="Stelle auf der X-Achse, an der alle Reihen denselben Wert bekommen">
           <span title="0 = Wert genau an dieser Stelle (zwischen zwei Messpunkten linear interpoliert). Größer 0 = Mittelwert aller Punkte von X − Breite bis X + Breite, gut bei verrauschten Daten">±</span><input type="number" step="any" min="0" data-p="norm.w" style="width:60px" title="0 = Wert genau an dieser Stelle (zwischen zwei Messpunkten linear interpoliert). Größer 0 = Mittelwert aller Punkte von X − Breite bis X + Breite, gut bei verrauschten Daten"></div>
-        <div class="row" id="rowNormRange"><span title="Nur in diesem X-Bereich nach Maximum (und Minimum) suchen bzw. die Fläche bilden. Leer = Grenzen der X-Achse (Min / Max), sind auch die leer, die ganze Reihe">im Bereich X</span><input data-p="norm.lo" placeholder="Achse" style="width:60px" title="Untere Grenze; leer = X-Achse Min"><span>und</span><input data-p="norm.hi" placeholder="Achse" style="width:60px" title="Obere Grenze; leer = X-Achse Max"></div>
+        <div class="row" id="rowNormRange"><span id="normRangeLbl" title="Nur in diesem X-Bereich nach Maximum (und Minimum) suchen bzw. die Fläche bilden. Leer = Grenzen der X-Achse (Min / Max), sind auch die leer, die ganze Reihe">im Bereich X</span><input data-p="norm.lo" placeholder="Achse" style="width:60px" title="Untere Grenze; leer = X-Achse Min"><span>und</span><input data-p="norm.hi" placeholder="Achse" style="width:60px" title="Obere Grenze; leer = X-Achse Max"></div>
+        <div class="row" id="rowNormMin"><span title="Eigener Bereich für das Minimum, z. B. die Vorkante, während das Maximum oben in der Nachkante gesucht wird. Beide leer = derselbe Bereich wie für das Maximum; eine leere Grenze = Grenze der X-Achse">Minimum im Bereich X</span><input data-p="norm.mlo" placeholder="wie oben" style="width:60px" title="Untere Grenze; beide leer = Bereich des Maximums"><span>und</span><input data-p="norm.mhi" placeholder="wie oben" style="width:60px" title="Obere Grenze; beide leer = Bereich des Maximums"></div>
         <div class="row" id="rowNormBase"><label title="Vor dem Normieren von jeder Reihe den Mittelwert in diesem X-Bereich abziehen (z. B. vor einer Kante), damit dort alle Kurven bei 0 liegen. Der Bezugswert zählt dann ab dieser Nulllinie."><input type="checkbox" data-p="norm.base"> Nulllinie zwischen X</label><input data-p="norm.blo" style="width:60px" title="Untere Grenze des Bereichs für die Nulllinie"><span>und</span><input data-p="norm.bhi" style="width:60px" title="Obere Grenze des Bereichs für die Nulllinie"></div>
         <div class="row" id="rowNormTo"><span>auf den Wert</span><input type="number" step="any" data-p="norm.to" style="width:80px"></div>
         <div id="normSameBox"><div class="row"><span title="Eine Reihe mit genau demselben Faktor (und derselben Nulllinie) umrechnen wie eine andere, z. B. einen Fit wie die gemessene Kurve, an die er angepasst wurde, oder ein Netto-Signal wie das Bezugssignal desselben Spektrums. Die Bezugsreihe darf ausgeblendet sein.">Normierung je Reihe</span></div><div id="normSame"></div></div>
@@ -234,7 +235,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
             <p><b>An einem X-Wert:</b> y′ = y · Z / y(x₀). Jede Kurve wird so gestreckt, dass sie bei x₀ den Zielwert Z hat (zwischen Messpunkten linear interpoliert, mit ± Breite das Mittel über x₀ ± Breite). Sinnvoll, wenn die Kurven an dieser Stelle physikalisch gleich sein sollten, z. B. im Untergrund weit hinter einer Kante. Der Bezugswert muss deutlich über 0 liegen.</p>
             <p><b>Auf ihr Maximum:</b> y′ = y · Z / max(y). Der höchste Punkt jeder Kurve (im gewählten Bereich) liegt danach bei Z; verglichen werden die übrigen Strukturen relativ zum stärksten Peak. Ein einzelner Ausreißer bestimmt den Faktor.</p>
             <p><b>Auf die Fläche im Bereich:</b> y′ = y · Z / ∫y dx, Integral zwischen den Grenzen (Trapezregel über die Messpunkte im Bereich). Die Fläche unter einer Kante liegt danach bei Z. Robuster als das Maximum, weil Rauschen und Formänderungen der Kante sich herausmitteln, z. B. für den Bezug auf die Mo-M₄,₅-Kante. Mit Nulllinie zählt nur die Fläche über der Nulllinie.</p>
-            <p><b>Minimum → 0, Maximum → Zielwert:</b> y′ = (y − min) · Z / (max − min), Minimum und Maximum im gewählten Bereich. Verschiebung und Streckung: Unterschiede in Untergrund und Intensität fallen weg, nur die Form bleibt vergleichbar. Absolute Intensitäten lassen sich danach nicht mehr vergleichen.</p>
+            <p><b>Minimum → 0, Maximum → Zielwert:</b> y′ = (y − min) · Z / (max − min), Minimum und Maximum im gewählten Bereich. Verschiebung und Streckung: Unterschiede in Untergrund und Intensität fallen weg, nur die Form bleibt vergleichbar. Absolute Intensitäten lassen sich danach nicht mehr vergleichen. Mit eigenem Bereich für das Minimum wird es in einem anderen Bereich gesucht als das Maximum, z. B. Minimum in der Vorkante → 0, Maximum in der Nachkante → Z.</p>
             <p><b>Nulllinie</b> (bei „an einem X-Wert“, „auf ihr Maximum“ und „auf die Fläche“): y′ = (y − ȳ_N) · Z / (y_B − ȳ_N), ȳ_N = Mittelwert im Bereich der Nulllinie, y_B = Bezugswert. Der Untergrund vor einer Kante liegt danach bei 0, der Bezugswert bei Z. Robuster als das Minimum, weil über viele Punkte gemittelt wird.</p>
             <p><b>Normierung je Reihe → wie …:</b> Die Reihe wird mit genau demselben Faktor (und derselben Nulllinie) umgerechnet wie die gewählte Reihe, statt einen eigenen zu bekommen. Für einen Fit, der zu einer gemessenen Kurve gehört, oder für ein Netto-Signal, das auf ein anderes Signal desselben Spektrums bezogen werden soll (z. B. N-K auf die Fläche der Mo-M₄,₅-Kante). Die Bezugsreihe darf ausgeblendet sein.</p>
             <p>Alle Arten wirken auf jede Reihe einzeln, nach der Mittelung gleicher X-Werte; Fehlerbalken und Bänder werden genauso umgerechnet. Ein Versatz wird erst danach addiert. Kurven mit Bezugswert ≤ 0 (bzw. ohne Spanne) bleiben unverändert.</p>
@@ -651,7 +652,8 @@ const freshP = () => ({
   errCols: { mode: 'bounds', hi: '', lo: '' },   // Fehler aus Spalten: Grenzen oder Abstände
   // Normierung je Reihe: 'none' / 'x' (bei X = x, Mittel über ± w) / 'max' (zwischen lo und hi, leer = X-Achse), Zielwert to;
   // base: vorher das Mittel zwischen blo und bhi abziehen (nicht bei 'minmax'); same: { Reihe: Bezugsreihe } = deren Faktor übernehmen
-  norm: { mode: 'none', x: 0, w: 0, to: 1, lo: '', hi: '', base: false, blo: '', bhi: '', same: {} },
+  // mlo / mhi: bei 'minmax' eigener Bereich für das Minimum (z. B. Vorkante), beide leer = derselbe Bereich wie das Maximum
+  norm: { mode: 'none', x: 0, w: 0, to: 1, lo: '', hi: '', mlo: '', mhi: '', base: false, blo: '', bhi: '', same: {} },
   filters: [], types: {},
   levels: { hue: {}, style: {}, size: {}, extra: {} },
   order: { hue: [], style: [], size: [], extra: [], x: [] },
@@ -1459,6 +1461,8 @@ function normalizeSeries(out, sp) {
   if ((mode === 'x' || mode === 'area') && (sp.xCat || !sp.xc || sp.xc.type !== 'num')) { out.notes.push(`Normierung ${mode === 'x' ? 'an einem X-Wert' : 'auf die Fläche'} nur mit Zahlen auf der X-Achse`); return; }
   const [lo, hi] = NORM_RANGE_MODES.includes(mode) ? normRange(sp) : [null, null];
   out.normRange = lo != null || hi != null ? [lo, hi] : null;
+  const mr = mode === 'minmax' ? normMinRange(sp) : null;   // eigener Bereich für das Minimum (Vorkante)
+  if (mr) out.normMinRange = mr;
   let base = null;
   if (P.norm.base && mode !== 'minmax') {
     base = normBaseRange(sp);
@@ -1466,13 +1470,17 @@ function normalizeSeries(out, sp) {
   }
   const same = P.norm.same || {}, byKey = new Map(out.series.map(s => [s.key, s]));
   const follows = s => same[s.key] && same[s.key] !== s.key && byKey.has(same[s.key]);
-  const miss = [], bad = [], noBase = [], par = new Map();
+  const miss = [], missMin = [], bad = [], noBase = [], par = new Map();
   for (const s of out.series) {
     if (follows(s)) continue;
     const ref = normRef(s.pts, mode, x0, w, lo, hi);
     if (ref == null) { miss.push(s.label); continue; }
     let shift = 0, span = ref;
-    if (mode === 'minmax') { shift = ref[0]; span = ref[1] - ref[0]; }
+    if (mode === 'minmax') {
+      const mn = mr ? normRef(s.pts, 'minmax', x0, w, ...mr) : ref;
+      if (mn == null) { missMin.push(s.label); continue; }
+      shift = mn[0]; span = ref[1] - mn[0];
+    }
     else {
       if (base) {
         const b = rangeMean(s.pts, ...base);
@@ -1509,8 +1517,9 @@ function normalizeSeries(out, sp) {
   const where = mode === 'x' ? `kein Wert bei X = ${fmtNum(x0, -1)}${w > 0 ? ` ± ${fmtNum(w, -1)}` : ''}`
     : out.normRange ? `kein Wert zwischen X = ${normRangeText(sp, lo, hi)}` : 'keine Werte';
   if (miss.length) out.notes.push(`nicht normiert (${where}): ${miss.join(', ')}`);
+  if (missMin.length) out.notes.push(`nicht normiert (kein Wert für das Minimum zwischen X = ${normRangeText(sp, ...mr)}): ${missMin.join(', ')}`);
   if (noBase.length) out.notes.push(`nicht normiert (kein Wert für die Nulllinie zwischen X = ${normRangeText(sp, ...base)}): ${noBase.join(', ')}`);
-  if (bad.length) out.notes.push(mode === 'minmax' ? `nicht normiert (Kurve im Bereich flach): ${bad.join(', ')}`
+  if (bad.length) out.notes.push(mode === 'minmax' ? (mr ? `nicht normiert (Maximum liegt nicht über dem Minimum): ${bad.join(', ')}` : `nicht normiert (Kurve im Bereich flach): ${bad.join(', ')}`)
     : mode === 'area' ? `nicht normiert (Fläche im Bereich ≤ 0${base ? ' über der Nulllinie' : ''}): ${bad.join(', ')}`
     : base ?`nicht normiert (Bezugswert liegt nicht über der Nulllinie): ${bad.join(', ')}`
     : `nicht normiert (Bezugswert ≤ 0, die Kurve würde gespiegelt – „Minimum → 0, Maximum → Zielwert“ verwenden): ${bad.join(', ')}`);
@@ -1528,6 +1537,17 @@ function normBaseRange(sp) {
   let lo = parseUser(P.norm.blo, kind), hi = parseUser(P.norm.bhi, kind);
   if (lo == null || hi == null) return null;
   if (lo > hi) [lo, hi] = [hi, lo];
+  return [lo, hi];
+}
+// Eigener X-Bereich für das Minimum bei 'minmax' (z. B. Vorkante): null, wenn beide Grenzen leer sind (dann wie das Maximum);
+// eine leere Grenze = Grenze der X-Achse, ist auch die leer, offen.
+function normMinRange(sp) {
+  if (sp.xCat || !sp.xc || (sp.xc.type !== 'num' && sp.xc.type !== 'date')) return null;
+  if (String(P.norm.mlo ?? '').trim() === '' && String(P.norm.mhi ?? '').trim() === '') return null;
+  const kind = sp.xc.type === 'date' ? 'date' : 'lin';
+  const pick = (own, ax) => parseUser(own, kind) ?? parseUser(ax, kind);
+  let lo = pick(P.norm.mlo, S.xMin), hi = pick(P.norm.mhi, S.xMax);
+  if (lo != null && hi != null && lo > hi) [lo, hi] = [hi, lo];
   return [lo, hi];
 }
 // X-Bereich, in dem das Maximum gesucht wird: eigene Grenzen, sonst die der X-Achse (leer = offen).
@@ -3179,6 +3199,8 @@ function updateVisibility() {
   show('#normBox', NORM_TYPES.includes(t));
   show('#rowNormX', P.norm.mode === 'x');
   show('#rowNormRange', NORM_RANGE_MODES.includes(P.norm.mode));
+  show('#rowNormMin', P.norm.mode === 'minmax');
+  $('#normRangeLbl').textContent = P.norm.mode === 'minmax' ? 'Maximum im Bereich X' : 'im Bereich X';
   show('#rowNormTo', P.norm.mode !== 'none');
   show('#rowNormBase', ['x', 'max', 'area'].includes(P.norm.mode));
   show('#refBox', NORM_TYPES.includes(t));
@@ -3402,7 +3424,8 @@ function showNormInfo(res) {
   const fs = res.series.filter(s => s.norm != null && !s.hidden);
   $('#normInfo').textContent = P.norm.mode === 'none'
     ? 'Skaliert jede Reihe so, dass alle an einem X-Wert (oder an ihrem Maximum) denselben Wert haben, z. B. 1 – zum Vergleich von Kurven mit unterschiedlicher Intensität.'
-    : (NORM_RANGE_MODES.includes(P.norm.mode) && res.normRange ? `${{ max: 'Maximum', minmax: 'Minimum und Maximum', area: 'Fläche' }[P.norm.mode]} zwischen X = ${normRangeText(res.sp, ...res.normRange)}. ` : '')
+    : (res.normMinRange ? `Minimum zwischen X = ${normRangeText(res.sp, ...res.normMinRange)}, Maximum ${res.normRange ? `zwischen X = ${normRangeText(res.sp, ...res.normRange)}` : 'in der ganzen Reihe'}. `
+      : NORM_RANGE_MODES.includes(P.norm.mode) && res.normRange ? `${{ max: 'Maximum', minmax: 'Minimum und Maximum', area: 'Fläche' }[P.norm.mode]} zwischen X = ${normRangeText(res.sp, ...res.normRange)}. ` : '')
       + (res.normBase ? `Nulllinie: Mittel zwischen X = ${normRangeText(res.sp, ...res.normBase)}. ` : '')
       + (fs.length ? 'Faktoren: ' + fs.map(s => `${plainRich(s.legend)} ${normFactorText(s)}${s.normFrom ? ` (wie ${plainRich(s.normFrom.legend)})` : ''}`).join(' · ') : 'Keine Reihe normiert.');
   showNormSame(res);
@@ -3511,11 +3534,11 @@ function normMethodText(res, lang) {
   const offT = res.series.some(s => !s.hidden && s.look && s.look.offset) ? (en ? 'Curves are vertically offset for clarity.' : 'Die Kurven sind zur besseren Übersicht vertikal versetzt.') : '';
   if (!normed) return [bgT, refT, offT].filter(Boolean).join(' ');
   const Z = num(n.to), w = Math.max(0, +n.w || 0);
-  const [lo, hi] = res.normRange || [null, null];
-  const range = lo != null && hi != null ? (en ? `in the range ${xn} = ${num(lo)}–${num(hi)}${u}` : `im Bereich ${xn} = ${num(lo)}–${num(hi)}${u}`)
+  const rangeOf = ([lo, hi]) => lo != null && hi != null ? (en ? `in the range ${xn} = ${num(lo)}–${num(hi)}${u}` : `im Bereich ${xn} = ${num(lo)}–${num(hi)}${u}`)
     : lo != null ? (en ? `for ${xn} ≥ ${num(lo)}${u}` : `für ${xn} ≥ ${num(lo)}${u}`)
     : hi != null ? (en ? `for ${xn} ≤ ${num(hi)}${u}` : `für ${xn} ≤ ${num(hi)}${u}`)
     : en ? 'over the full data range' : 'über den gesamten Datenbereich';
+  const range = rangeOf(res.normRange || [null, null]);
   const zf = +n.to === 1 ? '' : ` · ${Z}`;
   let t;
   if (n.mode === 'x') t = en
@@ -3527,6 +3550,9 @@ function normMethodText(res, lang) {
   else if (n.mode === 'area') t = en
     ? `Each curve was normalized to its integrated intensity ${range} (trapezoidal rule, area = ${Z}).`
     : `Jede Kurve wurde auf ihre integrierte Intensität ${range} normiert (Trapezregel, Fläche = ${Z}).`;
+  else if (res.normMinRange) t = en
+    ? `Each curve was normalized as y′ = (y − y_min) / (y_max − y_min)${zf}, with y_min the minimum ${rangeOf(res.normMinRange)} (pre-edge) and y_max the maximum ${range} (post-edge), so that these correspond to 0 and ${Z}.`
+    : `Jede Kurve wurde als y′ = (y − y_min) / (y_max − y_min)${zf} normiert, mit y_min als Minimum ${rangeOf(res.normMinRange)} (Vorkante) und y_max als Maximum ${range} (Nachkante), sodass diese 0 und ${Z} entsprechen.`;
   else t = en
     ? `Each curve was min–max normalized ${range}, y′ = (y − y_min) / (y_max − y_min)${zf}, so that its minimum corresponds to 0 and its maximum to ${Z}.`
     : `Jede Kurve wurde ${range} min-max-normiert, y′ = (y − y_min) / (y_max − y_min)${zf}, sodass ihr Minimum 0 und ihr Maximum ${Z} entspricht.`;
@@ -4696,7 +4722,7 @@ function pythonCode() {
     const rng = res.normRange ? ` zwischen ${plainRich(X || 'x')} = ${normRangeText(sp, ...res.normRange)}` : '';
     L.push(`# Normierung: jede Reihe ${n.mode === 'max' ? 'an ihrem Maximum' + rng
       : n.mode === 'area' ? 'auf ihre Fläche (Trapezregel)' + rng
-      : n.mode === 'minmax' ? 'minus ihr Minimum, Maximum' + rng
+      : n.mode === 'minmax' ? (res.normMinRange ? `minus ihr Minimum zwischen ${plainRich(X || 'x')} = ${normRangeText(sp, ...res.normMinRange)}, Maximum` : 'minus ihr Minimum, Maximum') + rng
       : `bei ${plainRich(X || 'x')} = ${pyNum(n.x)}${w > 0 ? ` (Mittel über ± ${pyNum(w)})` : ''}`} auf ${pyNum(n.to)}`
       + (res.normBase ? `, vorher Nulllinie (Mittel zwischen ${plainRich(X || 'x')} = ${normRangeText(sp, ...res.normBase)}) abgezogen` : ''));
     for (const s of normS.filter(s => s.normFrom)) L.push(`# ${plainRich(s.legend)}: gleiche Normierung wie ${plainRich(s.normFrom.legend)}`);

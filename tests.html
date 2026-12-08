@@ -356,7 +356,7 @@ document.getElementById('app').onload = async () => {
     ev(`$('#src').value='E (eV);y\\n0;1\\n1;3\\n2;2';tIdx=0;parseSrc();Object.assign(P,{x:'E (eV)',ys:['y'],hue:''})`);
     check('Methodentext: Einheit aus dem Spaltennamen hinter die Zahlen', normed({ mode: 'max', lo: '0', hi: '1,5' }) && ev(`normMethodText(R.res, 'de')`), 'Jede Kurve wurde auf ihr Maximum im Bereich E = 0–1,5 eV normiert (Maximum = 1).');
     ev(`$('#src').value='x;y;g\\n0;0;A\\n1;2;A\\n2;4;A\\n3;6;A\\n0;0;B\\n1;4;B\\n2;8;B\\n3;12;B';tIdx=0;parseSrc();Object.assign(P,{x:'x',ys:['y'],hue:'g'})`);
-    check('Normierung im Projekt geprüft', ev(`[sanitizeP({norm:{mode:'x',x:2.5,w:'a',to:1}}).norm, sanitizeP({norm:{mode:'quatsch'}}).norm.mode]`), [{ mode: 'x', x: 2.5, w: 0, to: 1, lo: '', hi: '', base: false, blo: '', bhi: '', same: {} }, 'none']);
+    check('Normierung im Projekt geprüft', ev(`[sanitizeP({norm:{mode:'x',x:2.5,w:'a',to:1}}).norm, sanitizeP({norm:{mode:'quatsch'}}).norm.mode]`), [{ mode: 'x', x: 2.5, w: 0, to: 1, lo: '', hi: '', mlo: '', mhi: '', base: false, blo: '', bhi: '', same: {} }, 'none']);
     // Nulllinie: erst das Mittel im Bereich abziehen, dann bis zum Bezugswert strecken
     check('Nulllinie: Mittel zwischen X = 0 und 1 abgezogen, X = 3 → 1', normed({ mode: 'x', x: 3, w: 0, to: 1, lo: '', hi: '', base: true, blo: '0', bhi: '1' }),
       [['A', 0.2, [-0.2, 0.2, 0.6, 1]], ['B', 0.1, [-0.2, 0.2, 0.6, 1]]]);
@@ -393,7 +393,7 @@ document.getElementById('app').onload = async () => {
     check('Gleiche Normierung: zurück auf eigene', ev(`const el = $('#normSame select[data-same="A"]'); el.value = ''; el.dispatchEvent(new Event('change', { bubbles: true })); renderNow(); ['A' in P.norm.same, R.res.series[0].norm]`), [false, 0.25]);
     check('Auswahl je Reihe aus, wenn nicht normiert', normed({ mode: 'none' }) && ev(`$('#normSameBox').hidden`), true);
     check('Nulllinie und Bezugsreihen im Projekt geprüft', ev(`[sanitizeP({norm:{base:true,blo:'1',same:{A:'B',C:5,D:'D',E:''}}}).norm, sanitizeP({norm:{same:['A']}}).norm.same]`),
-      [{ mode: 'none', x: 0, w: 0, to: 1, lo: '', hi: '', base: true, blo: '1', bhi: '', same: { A: 'B' } }, {}]);
+      [{ mode: 'none', x: 0, w: 0, to: 1, lo: '', hi: '', mlo: '', mhi: '', base: true, blo: '1', bhi: '', same: { A: 'B' } }, {}]);
     ev(`P.norm=freshP().norm;renderNow()`);
     // X-Achse begrenzt: Y-Bereich nur aus dem sichtbaren Ausschnitt, an der Grenze interpoliert
     const yDom = () => ev(`renderNow();R.plot.yDom.map(v => +v.toFixed(6))`);
@@ -517,6 +517,18 @@ document.getElementById('app').onload = async () => {
     check('Python: Legende je Reihe', ev('pythonCode()').includes('ls + [f"{n} – {lab}" for n, _ in tl]'), true);
     ev(`P.trendSub=true;renderNow()`);
     check('Legende: abgezogener Untergrund nicht in der Legende', ev(`R.plot.svg.includes('– BG<')`), false);
+    // Min–Max mit getrennten Bereichen: Minimum in der Vorkante, Maximum in der Nachkante
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='x;y\\n0;2\\n1;1\\n2;3\\n3;10\\n4;12\\n5;8';tIdx=0;parseSrc();
+      Object.assign(P,{type:'line',x:'x',ys:['y']});Object.assign(P.norm,{mode:'minmax',to:1,lo:'3',hi:'5'});renderNow()`);
+    check('Min–Max in einem Bereich (3–5): Minimum 8', ev(`R.res.series[0].normShift`), 8);
+    ev(`Object.assign(P.norm,{mlo:'0',mhi:'1'});renderNow()`);
+    check('Min–Max getrennt: Minimum aus 0–1, Maximum aus 3–5', ev(`R.res.series[0].pts.map(p => +p.y.toFixed(9))`), [1, 0, 2, 9, 11, 7].map(v => +(v / 11).toFixed(9)));
+    check('Min–Max getrennt: Info', ev(`$('#normInfo').textContent.startsWith('Minimum zwischen X = 0 und 1, Maximum zwischen X = 3 und 5.')`), true);
+    check('Min–Max getrennt: Methodentext', ev(`normMethodText(R.res, 'de')`), 'Jede Kurve wurde als y′ = (y − y_min) / (y_max − y_min) normiert, mit y_min als Minimum im Bereich x = 0–1 (Vorkante) und y_max als Maximum im Bereich x = 3–5 (Nachkante), sodass diese 0 und 1 entsprechen.');
+    check('Python: Min–Max getrennt im Kommentar', ev('pythonCode()').includes('# Normierung: jede Reihe minus ihr Minimum zwischen x = 0 und 1, Maximum zwischen x = 3 und 5 auf 1'), true);
+    ev(`Object.assign(P.norm,{mlo:'7',mhi:'9'});renderNow()`);
+    check('Min–Max getrennt: kein Wert im Minimum-Bereich → Hinweis', ev(`R.res.notes.includes('nicht normiert (kein Wert für das Minimum zwischen X = 7 und 9): y')`), true);
+    check('Min–Max getrennt: Zeile nur bei Min–Max sichtbar', [ev(`$('#rowNormMin').hidden`), ev(`P.norm.mode='max', updateVisibility(), $('#rowNormMin').hidden`)], [false, true]);
     ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));
