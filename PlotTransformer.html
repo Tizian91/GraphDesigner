@@ -214,6 +214,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
           <div class="row" id="rowTrendSRange"><span title="Den Untergrund nur in diesem X-Bereich abziehen, z. B. unter einer Kante. Außerhalb bleiben die Werte, wie sie sind, damit z. B. eine andere Kante zum Normieren unverändert bleibt. Leer = offen, beide leer = ganze Reihe">abziehen nur zwischen X</span><input data-p="trendSLo" placeholder="alle" style="width:60px" title="Untere Grenze; leer = ab dem ersten Punkt"><span>und</span><input data-p="trendSHi" placeholder="alle" style="width:60px" title="Obere Grenze; leer = bis zum letzten Punkt"></div>
           <div class="row" id="rowTrendDraw"><span>Linie zeichnen</span><select data-p="trendDraw"><option value="fit">im Anpassungsbereich</option><option value="series">über die ganze Reihe</option><option value="axis">über die ganze X-Achse</option><option value="range">in eigenem X-Bereich</option></select></div>
           <div class="row" id="rowTrendDRange"><span title="Unabhängig vom Anpassungsbereich: die angepasste Kurve von hier bis dort zeichnen, z. B. einen vor der Kante angepassten Untergrund unter die Kante verlängern. Leer = Anfang bzw. Ende der Reihe">gezeichnet von X</span><input data-p="trendDLo" placeholder="Reihe" style="width:60px" title="Leer = erster Punkt der Reihe"><span>bis</span><input data-p="trendDHi" placeholder="Reihe" style="width:60px" title="Leer = letzter Punkt der Reihe"></div>
+          <div class="row" id="rowTrendLeg"><span title="Die gestrichelte Linie als Eintrag in der Legende, unabhängig von Gleichung und R². Ein Eintrag: eine Linie für alle Reihen (bei verschiedenen Farben grau). Je Reihe: „Reihe – Text“ in der Farbe der Reihe.">in der Legende</span><select data-p="trendLeg" id="trendLeg"><option value="none">nicht</option><option value="one">ein Eintrag</option><option value="each">je Reihe</option></select><input data-p="trendLegText" id="trendLegText" style="width:120px" title="Beschriftung in der Legende, z. B. Untergrund oder Background; leer = Art der Trendlinie"></div>
           <div class="row"><label title="Gleichung mit 4 gültigen Stellen; R² = 1 − Σ(y − ŷ)² / Σ(y − ȳ)² aus den Punkten im Anpassungsbereich"><input type="checkbox" data-p="trendEq"> Gleichung und R² anzeigen</label></div>
           <p class="hint" id="trendInfo"></p>
         </div>
@@ -639,6 +640,7 @@ const freshP = () => ({
   trendDLo: '', trendDHi: '',                    // bei trendDraw 'range': gezeichnet von … bis (leer = Ende der Reihe)
   trendSub: false,                               // Untergrundkorrektur: Trendlinie von jeder Reihe abziehen (vor der Normierung)
   trendSLo: '', trendSHi: '',                    // Untergrund nur zwischen … und … abziehen (leer = offen), außerhalb bleiben die Werte
+  trendLeg: 'none', trendLegText: '',            // gezeichnete Trendlinie in der Legende: 'none' / 'one' (ein Eintrag) / 'each' (je Reihe); Text leer = automatisch
   refSub: {},                                    // Referenz abziehen: { Reihe: { ref: Bezugsreihe, f: Faktor } } (nach der Normierung)
   bar: { stat: 'value', mode: 'dodge', orient: 'v', order: 'data', base: 0, zero: true },
   hist: { binMode: 'fd', bins: 10, width: 1, stat: 'count', multiple: 'layer' },
@@ -1118,6 +1120,9 @@ function polyFit(pts, deg) {
 // R² immer aus den ursprünglichen y-Werten: 1 − Σ(y − ŷ)² / Σ(y − ȳ)².
 const TREND_TYPES = ['lin', 'poly', 'exp', 'log', 'pow'], TREND_DRAW = ['fit', 'series', 'axis', 'range'];
 const TREND_PLOT_TYPES = ['line', 'scatter', 'linept'];
+// Beschriftung der Trendlinie in der Legende, wenn kein eigener Text eingetragen ist
+const TREND_LEG_AUTO = { lin: 'linearer Fit', poly: 'Polynom-Fit', exp: 'exponentieller Fit', log: 'logarithmischer Fit', pow: 'Potenzgesetz-Fit' };
+const trendLegLabel = () => (P.trendLegText || '').trim() || TREND_LEG_AUTO[P.trendType] || 'Trendlinie';
 const TREND_INFO = {
   lin: 'y = a·x + b, kleinste Quadrate.',
   poly: 'y = c₀ + c₁·x + … + cₙ·xⁿ, kleinste Quadrate. Hohe Grade schwingen außerhalb der Daten stark.',
@@ -2237,7 +2242,18 @@ function buildPlot(res, preview) {
   const axTitle = { x: titleOf('xTitle', roles.xTitle), y: titleOf('yTitle', roles.yTitle), y2: useY2 ? titleOf('y2Title', roles.y2Title) : '' };
 
   /* --- 3. Legende und Farbleiste --- */
-  const leg = S.legendPos !== 'none' && t !== 'heatmap' ? legendModel(res, preview) : null;
+  // Gezeichnete Trendlinien als Legendeneinträge (gestrichelt wie im Plot); ein Eintrag bei verschiedenen Farben grau
+  const trendLeg = [];
+  if (P.trendLeg !== 'none' && !res.trendSub && trends.length) {
+    const lab = trendLegLabel(), h = tr => ({ line: true, dash: 'dashed', marker: 'none', lw: Math.max(1, tr.s.look.lw * 0.8), color: darker(tr.s.look.color, 0.15) });
+    if (P.trendLeg === 'each') for (const tr of trends) trendLeg.push({ label: `${tr.s.legend} – ${lab}`, h: h(tr) });
+    else {
+      const one = h(trends[0]);
+      if (trends.some(tr => tr.s.look.color !== trends[0].s.look.color)) one.color = '#555555';
+      trendLeg.push({ label: lab, h: one });
+    }
+  }
+  const leg = S.legendPos !== 'none' && t !== 'heatmap' ? legendModel(res, preview, trendLeg) : null;
   const hueNum = res.dims.hue && res.dims.hue.kind === 'num' ? res.dims.hue : null;
   let cbar = null;
   if (t === 'heatmap' && vVals.y.length) { const [a, b] = [minOf(vVals.y), maxOf(vVals.y)]; cbar = { min: a, max: b > a ? b : a + 1, title: ysName, date: false }; }
@@ -2824,7 +2840,22 @@ function decimate(px) {
 /* ---------- Legende ---------- */
 // Titel eines Legenden-Abschnitts: eigener Titel (ein Leerzeichen = keiner), sonst der Spaltenname
 const legT = (d, auto) => { const v = (P.legTitles || {})[d]; return v == null || v === '' ? auto : v.trim() === '' ? '' : v; };
-function legendModel(res, preview) {
+// Legende plus zusätzliche Einträge (Trendlinien) am Ende; mit Zusatzeinträgen auch bei nur einer Reihe
+function legendModel(res, preview, extra = []) {
+  const m = legendModelBase(res, preview);
+  if (!extra.length) return m;
+  if (m && m.sections.length === 1) { m.sections[0].items.push(...extra); return m; }
+  if (m) { m.sections.push({ title: '', items: extra }); return m; }
+  // Sonst gäbe es keine Legende (eine Reihe): die Reihe selbst und die Trendlinien
+  const userTitle = S.legendTitle === '' ? null : S.legendTitle.trim();
+  const list = (preview && S.legendHidden !== 'hide' ? res.series : res.series.filter(s => !s.hidden));
+  const t = res.sp.t, patch = ['bar', 'area', 'hist', 'box', 'violin'].includes(t);
+  const items = list.map(s => ({ label: s.legend, sk: s.key, hidden: s.hidden,
+    h: { patch, line: !patch && t !== 'scatter', color: s.look.color, dash: s.look.dash, marker: s.look.marker, lw: s.look.lw, ms: s.look.ms, alpha: s.look.alpha,
+      markerEdge: s.look.markerEdge, barAlpha: s.look.barAlpha, barEdge: s.look.barEdge, barEdgeColor: s.look.barEdgeColor, barEdgeW: s.look.barEdgeW, hatch: s.look.hatch } }));
+  return { sections: [{ title: userTitle || '', items: [...items, ...extra] }] };
+}
+function legendModelBase(res, preview) {
   const { sp, dims, series } = res, t = sp.t;
   const patch = ['bar', 'area', 'hist', 'box', 'violin'].includes(t);
   const markers = t === 'scatter' || t === 'linept';
@@ -3138,6 +3169,9 @@ function updateVisibility() {
   show('#trendOpts', P.trend);
   show('#rowTrendDraw', !P.trendSub);
   show('#rowTrendSRange', P.trendSub);
+  show('#rowTrendLeg', !P.trendSub);
+  $('#trendLegText').disabled = P.trendLeg === 'none';
+  $('#trendLegText').placeholder = TREND_LEG_AUTO[P.trendType] || '';
   show('#rowTrendDRange', !P.trendSub && P.trendDraw === 'range');
   show('#spTrendDeg', P.trendType === 'poly');
   $('#trendType').disabled = !P.trend;
@@ -4640,7 +4674,18 @@ function pythonCode() {
     const xs = { fit: 'x[m].min(), x[m].max()', series: 'xa.min(), xa.max()', axis: x0 != null && x1 != null ? `${pyNum(x0)}, ${pyNum(x1)}` : '*ax.get_xlim()',
       range: `${dLo != null ? dn(dLo) : 'xa.min()'}, ${dHi != null ? dn(dHi) : 'xa.max()'}` }[P.trendDraw];
     out.splice(5, 0, `    xa = ${xNum('g')}`);
-    out.push(`    xs = np.${S.xScale === 'log' && !dateX ? 'geomspace' : 'linspace'}(${xs}, 200)`, '    ax.plot(xs, f(xs), "--", lw=1.2)');
+    const legOn = P.trendLeg !== 'none' && S.legendPos !== 'none';
+    out.push(`    xs = np.${S.xScale === 'log' && !dateX ? 'geomspace' : 'linspace'}(${xs}, 200)`, legOn ? '    tl.append((name, ax.plot(xs, f(xs), "--", lw=1.2)[0]))' : '    ax.plot(xs, f(xs), "--", lw=1.2)');
+    if (legOn) {
+      // An die vorhandene Legende (z. B. von seaborn) anhängen
+      const lab = pyText(trendLegLabel());
+      out[2] = out[2].replace('for _, g', 'for name, g');
+      out.splice(2, 0, `tl, lab = [], ${lab}   # (Reihe, Linie) und Beschriftung für die Legende`);
+      out.push('alt = ax.get_legend()',
+        'hs, ls = (list(alt.legend_handles), [t.get_text() for t in alt.get_texts()]) if alt else ([], [])',
+        P.trendLeg === 'each' ? 'if tl: ax.legend(hs + [l for _, l in tl], ls + [f"{n} – {lab}" for n, _ in tl], title=alt.get_title().get_text() if alt else None)'
+          : 'if tl: ax.legend(hs + [tl[0][1]], ls + [lab], title=alt.get_title().get_text() if alt else None)');
+    }
     return out;
   }
   if (P.trend && TREND_PLOT_TYPES.includes(t) && res.trendSub) L.push(...trendPy('sub'), '');
@@ -4879,6 +4924,7 @@ function sanitizeP(o) {
     .map(([k, v]) => [k, { ref: v.ref, f: isFinite(v.f) && v.f !== null ? +v.f : 1 }])) : {};
   if (!TREND_TYPES.includes(p.trendType)) p.trendType = 'lin';
   if (!TREND_DRAW.includes(p.trendDraw)) p.trendDraw = 'fit';
+  if (!['none', 'one', 'each'].includes(p.trendLeg)) p.trendLeg = 'none';
   p.trendDeg = isFinite(p.trendDeg) ? Math.max(2, Math.min(6, Math.round(p.trendDeg))) : 2;
   for (const k of ['x', 'w', 'to']) if (!isFinite(p.norm[k])) p.norm[k] = freshP().norm[k];
   const same = p.norm.same;

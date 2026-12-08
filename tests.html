@@ -457,6 +457,17 @@ document.getElementById('app').onload = async () => {
     ev(`P.trendDHi='';renderNow()`);
     check('Trend: leere Grenze = Ende der Reihe', ev('pythonCode()').includes('xs = np.linspace(0, xa.max(), 200)'), true);
     check('Trend: Zeichenbereich im Projekt geprüft', ev(`(p => [p.trendDraw, p.trendDLo])(sanitizeP({trendDraw:'range',trendDLo:'2'}))`), ['range', '2']);
+    // Trendlinie in der Legende, ohne Gleichung
+    ev(`P.trendEq=false;P.trendLeg='one';P.trendLegText='Untergrund';renderNow()`);
+    check('Legende: Trendlinie als Eintrag (auch bei nur einer Reihe)', [ev(`R.plot.svg.includes('>Untergrund<')`), ev(`R.plot.svg.includes('R² =')`)], [true, false]);
+    const pyLeg = ev('pythonCode()');
+    check('Python: Trendlinie in der Legende', ['tl, lab = [], "Untergrund"', 'for name, g in', 'tl.append((name, ax.plot(xs, f(xs), "--", lw=1.2)[0]))', 'if tl: ax.legend(hs + [tl[0][1]], ls + [lab]'].map(s => pyLeg.includes(s)), [true, true, true, true]);
+    ev(`P.trendLegText='';renderNow()`);
+    check('Legende: automatische Beschriftung', ev(`R.plot.svg.includes('>linearer Fit<')`), true);
+    ev(`P.trendLeg='none';renderNow()`);
+    check('Legende: ohne Trendlinie keine Legende bei einer Reihe', ev(`R.plot.svg.includes('>linearer Fit<')`), false);
+    check('Legende: Trendlinie im Projekt geprüft', ev(`sanitizeP({trendLeg:'alle'}).trendLeg`), 'none');
+    ev(`P.trendEq=true;renderNow()`);
     // Untergrundkorrektur: Trendlinie (angepasst zwischen X = 0 und 3) von der Reihe abziehen, danach normieren
     ev(`P.trendDraw='fit';P.trendSub=true;renderNow()`);
     check('Untergrund abgezogen', ev(`R.res.series[0].pts.map(p => +p.y.toFixed(9))`), [0, 0, 0, 0, 42, 70]);
@@ -500,6 +511,12 @@ document.getElementById('app').onload = async () => {
     check('Python: Referenz nach der Normierung abgezogen', ['df0 = df.copy()', 'ref = df0.loc[(df["Variable"] == "A")]', '.sub(0.5 * r, axis=0)'].map(s => pyRef.includes(s)).concat(pyRef.indexOf('# Normierung') < pyRef.indexOf('df0 = df.copy()')), [true, true, true, true]);
     check('Interpolation der Referenz', [w.interpAt([{ x: 0, y: 0 }, { x: 2, y: 4 }], 1), w.interpAt([{ x: 0, y: 0 }, { x: 2, y: 4 }], 3), w.interpAt([{ x: 0, y: 0 }, { x: 2, y: 4 }], 2)], [2, null, 4]);
     check('Referenz und Fläche im Projekt geprüft', ev(`(p => [p.norm.mode, JSON.stringify(p.refSub)])(sanitizeP({norm:{mode:'area'},refSub:{a:{ref:'b',f:'x'},c:{ref:'c'},d:5}}))`), ['area', '{"a":{"ref":"b","f":1}}']);
+    // Trendlinie je Reihe in der Legende
+    ev(`P.refSub={};P.trend=true;P.trendEq=false;P.trendLeg='each';P.trendLegText='BG';renderNow()`);
+    check('Legende: Trendlinie je Reihe', [ev(`R.plot.svg.includes('>A – BG<')`), ev(`R.plot.svg.includes('>B – BG<')`)], [true, true]);
+    check('Python: Legende je Reihe', ev('pythonCode()').includes('ls + [f"{n} – {lab}" for n, _ in tl]'), true);
+    ev(`P.trendSub=true;renderNow()`);
+    check('Legende: abgezogener Untergrund nicht in der Legende', ev(`R.plot.svg.includes('– BG<')`), false);
     ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));
