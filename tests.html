@@ -406,6 +406,32 @@ document.getElementById('app').onload = async () => {
     setIn('ldx', 0);
     check('Versatz 0 / 0 entfernt die Werte', [ev(`'ldx' in P.ann[1]`), ev(`'ldy' in P.ann[1]`)], [false, false]);
     check('Versatz im Projekt geprüft', ev(`sanitizeP({ann:[{type:'vline',p:[[1,2]],ldx:3,ldy:'x',llock:true},{type:'text',p:[[1,2]],ldx:3}]}).ann.map(a => [a.ldx ?? null, a.ldy ?? null, a.llock ?? null])`), [[3, null, true], [null, null, null]]);
+    // Teilbild-Buchstabe: Ecke, Bezug, Abstand waagerecht/senkrecht, Verhältnis sperren
+    {
+      const pb = () => ev('renderNow(), R.plot.panelBox'), k = ev('PT * ctxF()'), pr = ev('R.plot.rect'), WH = [ev('R.plot.geo.W'), ev('R.plot.geo.H')];
+      check('Ohne Text kein Buchstabe', ev(`S.panel='';renderNow();R.plot.panelBox`), null);
+      ev(`S.panel='(a)';S.panelCorner='ul';S.panelRef='fig';S.panelDx=3;S.panelDy=3;S.panelLock=false`);
+      let b = pb();
+      check('Oben links in der Abbildung, 3 pt vom Rand', [b[0], b[1]], [3 * k, 3 * k], 1e-6);
+      ev(`S.panelDx=10;S.panelDy=2`); b = pb();
+      check('Abstand waagerecht und senkrecht getrennt', [b[0], b[1]], [10 * k, 2 * k], 1e-6);
+      ev(`S.panelCorner='lr'`); b = pb();
+      check('Unten rechts: Abstand von rechtem und unterem Rand', [WH[0] - b[0] - b[2], WH[1] - b[1] - b[3]], [10 * k, 2 * k], 1e-6);
+      ev(`S.panelCorner='ul';S.panelRef='plot';S.panelDx=-20`); b = pb();
+      check('Plotbereich, negativer Abstand liegt außerhalb', [b[0], b[1]], [pr.x0 - 20 * k, pr.y0 + 2 * k], 1e-6);
+      check('Buchstabe im Export-SVG', ev(`exportPlot().svg.includes('(a)')`), true);
+      check('Anklickbar: Auswahl „Teilbild-Buchstabe“', ev(`(() => { renderNow(); const b = R.plot.panelBox; return pickAt({ x: b[0] + b[2] / 2, y: b[1] + b[3] / 2 }); })()`), { kind: 'panel' });
+      ev(`S.panelLock=true;S.panelDx=4;S.panelDy=2;syncUI()`);
+      ev(`(() => { const i = $('#left [data-k="panelDx"]'); i.value = '8'; i.dispatchEvent(new Event('input')); })()`);
+      check('Verhältnis sperren: senkrecht folgt', [ev('S.panelDx'), ev('S.panelDy'), ev(`$('#left [data-k="panelDy"]').value`)], [8, 4, '4']);
+      ev(`S.panelLock=false`);
+      ev(`(() => { const i = $('#left [data-k="panelDx"]'); i.value = '5'; i.dispatchEvent(new Event('input')); })()`);
+      check('Ohne Sperre bleibt senkrecht', [ev('S.panelDx'), ev('S.panelDy')], [5, 4]);
+      ev(`S.panelCorner='ur';S.panelRef='fig';S.panelBold=true;S.panelSize=12`);
+      check('Python: Buchstabe oben rechts', ev('pythonCode()').includes('ax.annotate("(a)", xy=(1, 1), xycoords="figure fraction", xytext=(-5, -4), textcoords="offset points", ha="right", va="top", fontsize=12, fontweight="bold"'), true);
+      check('Stil: Lage ja, Text nein; negativer Abstand erlaubt', [('panel' in ev('styleOnly()')), ev(`sanitizeStyle({panelDx:-12,panelCorner:'xx',panelRef:'plot'})`)], [false, { panelRef: 'plot', panelDx: -12 }]);
+      ev(`S.panel='';S.panelCorner='ul';S.panelDx=3;S.panelDy=3;S.panelLock=false;syncUI();renderNow()`);
+    }
     ev(`sel=null;buildInsp()`);
     check('Seite im Projekt geprüft', ev(`sanitizeP({ann:[{type:'vline',p:[[1,2]],lside:'o'},{type:'hline',p:[[1,2]],lside:'links'},{type:'text',p:[[1,2]],lside:'o'}]}).ann.map(a => a.lside ?? null)`), ['o', null, null]);
     ev(`P.ann=[];renderNow()`);

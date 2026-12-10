@@ -417,6 +417,11 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     <div class="row"><span>Titel ausrichten</span><select data-k="titleAlign"><option value="left">links</option><option value="center">zentriert</option><option value="right">rechts</option></select><label><input type="checkbox" data-k="titleBold"> fett</label></div>
     <div class="row"><label><input type="checkbox" data-k="math"> Formeln darstellen ($…$ wie LaTeX)</label></div>
     <p class="hint">**fett** und *kursiv* sind möglich. Eine neue Zeile beginnt mit Enter oder \n (z. B. Zugversuch\nProbe A), in Achsentiteln mit \n. Ein zentrierter Titel bricht an der Breite des Plotbereichs um. Formeln in $…$, z. B. $\sigma_y$ (MPa): griechische Buchstaben (\alpha), Indizes (_y, ^2), \mathrm{…}, \text{…}, \frac, \sqrt, \pm, \cdot, ^\circ usw. Das gilt auch für Spaltennamen und Kategorien aus der Tabelle; \$ ergibt ein Dollarzeichen. Leere Achsentitel = Spaltenname, ein einzelnes Leerzeichen = kein Titel. In der Vorschau lassen sich Titel und Achsentitel per Doppelklick bearbeiten.</p>
+    <div class="sub" title="Kennbuchstabe für Teilbilder, wie in Veröffentlichungen: steht in einer Ecke der Abbildung oder des Plotbereichs. In der Vorschau lässt er sich auch ziehen.">Teilbild-Buchstabe</div>
+    <div class="row"><span>Text</span><input data-k="panel" placeholder="z. B. (a) oder a)" style="width:90px"><label><input type="checkbox" data-k="panelBold"> fett</label><input type="number" step="0.5" min="3" data-k="panelSize" title="Größe (pt)" style="width:56px"><span>pt</span></div>
+    <div class="row"><span>Ecke / Bezug</span><select data-k="panelCorner"><option value="ul">oben links</option><option value="ur">oben rechts</option><option value="ll">unten links</option><option value="lr">unten rechts</option></select><select data-k="panelRef"><option value="fig">Abbildung</option><option value="plot">Plotbereich</option></select></div>
+    <div class="row" title="Abstand vom Rand der gewählten Ecke in pt: waagerecht und senkrecht getrennt, jeweils nach innen. Negative Werte schieben ihn nach außen, z. B. links neben den Plotbereich."><span>Abstand waagerecht / senkrecht (pt)</span><input type="number" step="0.5" data-k="panelDx" style="width:56px"><input type="number" step="0.5" data-k="panelDy" style="width:56px"></div>
+    <div class="row"><label title="Beide Abstände im selben Verhältnis ändern"><input type="checkbox" data-k="panelLock"> Verhältnis sperren</label></div>
     <div class="sub">Legende</div>
     <div class="row"><span>Position</span><select data-k="legendPos"><option value="best">automatisch</option><option value="free">frei (in der Vorschau ziehen)</option><option value="ur">oben rechts</option><option value="ul">oben links</option><option value="lr">unten rechts</option><option value="ll">unten links</option><option value="outR">außen rechts</option><option value="outB">außen unten</option><option value="none">aus</option></select></div>
     <div class="row"><span>Einträge</span><select data-k="legendMode"><option value="combined">kombiniert</option><option value="separate">getrennt nach Zuordnung</option><option value="hue">nur Farbe (hue)</option></select></div>
@@ -588,11 +593,12 @@ const DEF = {
   legendPos: 'best', legendX: 0.6, legendY: 0.1, legendMode: 'separate', legendHidden: 'dim', legendCols: 1, legendFrame: true, legendFrameColor: '#cccccc', legendFrameW: 0.8, legendAlpha: 0.8,
   annColor: '#000000', annW: 1, annDash: 'solid', annHead: 'end', annHeadStyle: 'filled', annHeadSize: 1, annFill: '#ffffff', annFillAlpha: 0,
   annSize: 10, annTextColor: '#000000', annBold: false, annBox: false, annBoxColor: '#ffffff', annBoxAlpha: 0.8, annBoxStroke: '#000000', annBoxW: 0.5,
-  title: '', subtitle: '', note: '', xTitle: '', yTitle: '', y2Title: '', legendTitle: '',
+  panelRef: 'fig', panelCorner: 'ul', panelDx: 3, panelDy: 3, panelLock: false, panelSize: 12, panelBold: true,
+  panel: '', title: '', subtitle: '', note: '', xTitle: '', yTitle: '', y2Title: '', legendTitle: '',
   xMin: '', xMax: '', yMin: '', yMax: '', y2Min: '', y2Max: '', xStep: '', yStep: '', fileName: 'diagramm'
 };
 // Inhalt statt Aussehen: gehört nicht zu einem gespeicherten Stil
-const NON_STYLE = ['title', 'subtitle', 'note', 'xTitle', 'yTitle', 'y2Title', 'legendTitle',
+const NON_STYLE = ['panel', 'title', 'subtitle', 'note', 'xTitle', 'yTitle', 'y2Title', 'legendTitle',
   'xMin', 'xMax', 'yMin', 'yMax', 'y2Min', 'y2Max', 'xStep', 'yStep', 'fileName'];
 const CONTEXT = { paper: 0.8, notebook: 1, talk: 1.5, poster: 2 };
 
@@ -2782,6 +2788,16 @@ function buildPlot(res, preview) {
   if (tBlk) { out.push(`<g${editAttr('title')}>${svgBlock(tBlk, tBlk.w > tw0 ? pad : tx0, tBlk.w > tw0 ? W - 2 * pad : tw0, y, S.titleAlign, tc)}</g>`); y += tBlk.h + gap; }
   if (sBlk) { out.push(`<g${editAttr('subtitle')}>${svgBlock(sBlk, sBlk.w > tw0 ? pad : tx0, sBlk.w > tw0 ? W - 2 * pad : tw0, y, S.titleAlign, mix(tc, S.bg, 0.25))}</g>`); }
   if (nBlk) out.push(`<g${editAttr('note')}>${svgBlock(nBlk, pad, W - 2 * pad, H - pad - nBlk.h, 'left', mix(tc, S.bg, 0.2))}</g>`);
+  // Teilbild-Buchstabe, z. B. (a): in einer Ecke der Abbildung oder des Plotbereichs, Abstand vom Rand waagerecht/senkrecht in pt
+  const pBlk = textBlock(S.panel, S.panelSize * cf, S.panelBold, false, W);
+  let panelBox = null;
+  if (pBlk) {
+    const E = S.panelRef === 'plot' ? [rect.x0, rect.y0, rect.x1, rect.y1] : [0, 0, W, H], c = S.panelCorner || 'ul';
+    const px = c[1] === 'r' ? E[2] - lw(S.panelDx) - pBlk.w : E[0] + lw(S.panelDx);
+    const py = c[0] === 'l' ? E[3] - lw(S.panelDy) - pBlk.h : E[1] + lw(S.panelDy);
+    out.push(`<g${editAttr('panel')}>${svgBlock(pBlk, px, pBlk.w, py, 'left', tc)}</g>`);
+    panelBox = [px, py, pBlk.w, pBlk.h];
+  }
 
   // Annotationen über allem; Punkte in Daten- (Achsen) oder Abbildungskoordinaten (Anteil von Breite/Höhe)
   const geo = {
@@ -2798,6 +2814,7 @@ function buildPlot(res, preview) {
   // Vorschau: anklickbare Bereiche und Markierung der Auswahl (nicht im Export)
   const regions = [];
   if (preview) {
+    if (panelBox) regions.push({ sel: 'panel', box: panelBox });
     if (legRect) regions.push({ sel: 'legend', box: legRect });
     if (tBlk || sBlk) regions.push({ sel: 'title', box: [pad, pad, W - 2 * pad, (tBlk ? tBlk.h : 0) + (tBlk && sBlk ? gap : 0) + (sBlk ? sBlk.h : 0)] });
     if (nBlk) regions.push({ sel: 'note', box: [pad, H - pad - nBlk.h, W - 2 * pad, nBlk.h] });
@@ -2820,7 +2837,7 @@ function buildPlot(res, preview) {
     (defs.length ? `<defs>${defs.join('')}</defs>` : '') + out.join('') + '</svg>';
   // W, H = Größe des Bildes; ox, oy = Ursprung, falls es nach links oder oben gewachsen ist
   const yDom = roles.y && roles.y.kind !== 'cat' ? [roles.y.d0, roles.y.d1] : null;
-  return { svg, W: W2, H: H2, ox: -grow.l, oy: -grow.t, grown: W2 !== W || H2 !== H, hits, rect, notes, geo, annGeo, regions, yDom };
+  return { svg, W: W2, H: H2, ox: -grow.l, oy: -grow.t, grown: W2 !== W || H2 !== H, hits, rect, notes, geo, annGeo, regions, yDom, panelBox };
 }
 
 /* ---------- Annotationen zeichnen ---------- */
@@ -3769,6 +3786,7 @@ const INSP = {
     ['Palette', ['palette']], ['Hintergrund Abbildung', ['bg', 'transparent']], ['Hintergrund Plotbereich', ['plotBg', 'plotTransparent']], ['Textfarbe', ['textColor']]] },
   title: { name: 'Titel', rows: [['Titel', ['title']], ['Untertitel', ['subtitle']], ['Ausrichten', ['titleAlign', 'titleBold|fett']], ['Größe (pt)', ['titleSize']], ['', ['math']]] },
   note: { name: 'Fußnote', rows: [['', ['note']]] },
+  panel: { name: 'Teilbild-Buchstabe', rows: [['Text', ['panel']], ['Ecke', ['panelCorner']], ['Bezug', ['panelRef']], ['Abstand waagerecht / senkrecht (pt)', ['panelDx', 'panelDy']], ['', ['panelLock']], ['Größe (pt)', ['panelSize', 'panelBold|fett']]] },
   x: { name: 'X-Achse', rows: [['Titel', ['xTitle']], ['Min / Max', ['xMin', 'xMax']], ['Skala', ['xScale']], ['Ticks: Anzahl / Abstand', ['xTicks', 'xStep']], ['Nachkommastellen', ['xDec', 'xSci|wiss.']],
     ['Datumsformat', ['xDate']], ['Beschriftung drehen', ['xRot']], ['Gitterlinien', ['grid', 'gridX|senkrecht']]], shared: AXIS_SHARED },
   y: { name: 'Y-Achse', rows: [['Titel', ['yTitle']], ['Min / Max', ['yMin', 'yMax']], ['Skala', ['yScale']], ['Ticks: Anzahl / Abstand', ['yTicks', 'yStep']], ['Nachkommastellen', ['yDec', 'ySci|wiss.']],
@@ -4112,6 +4130,8 @@ $('#wrap').addEventListener('pointerdown', e => {
   } else {
     const g = hitAnn(pt);
     if (!g) {   // Legende: erst das Ziehen verschiebt sie, ein Klick blendet weiter Einträge aus. Bis dahin nichts neu zeichnen, sonst geht der Klick verloren
+      const pb = R.plot.panelBox;   // Teilbild-Buchstabe: Ziehen ändert den Abstand vom Rand
+      if (pb && inBox(pt, pb, 2)) { drag = { t: 'panel', start: pt, dx0: S.panelDx, dy0: S.panelDy, moved: false }; try { $('#wrap').setPointerCapture(e.pointerId); } catch { } return; }
       const lg = legendAt(pt);
       if (lg) drag = { t: 'legend', box: lg.box.slice(), rect: { ...R.plot.rect }, start: pt, cx: e.clientX, cy: e.clientY, moved: false };
       return;
@@ -4141,6 +4161,16 @@ function dragMove(e, p) {
     mirrorK('legendPos'); redraw();
     return;
   }
+  if (d.t === 'panel') {   // rechts/unten verankert: nach links bzw. oben ziehen vergrößert den Abstand
+    if (!d.moved) sel = { kind: 'panel' };
+    d.moved = true;
+    if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+    const k = PT * ctxF(), c = S.panelCorner || 'ul';
+    S.panelDx = r2(d.dx0 + (c[1] === 'r' ? -dx : dx) / k);
+    S.panelDy = r2(d.dy0 + (c[0] === 'l' ? -dy : dy) / k);
+    mirrorK('panelDx'); mirrorK('panelDy'); redraw();
+    return;
+  }
   d.moved = true;
   if (d.t === 'label') {
     const L = d.lab, span = L.a1 - L.a0;
@@ -4168,7 +4198,7 @@ function dragMove(e, p) {
 }
 function endDrag() {
   const d = drag; drag = null; if (!d) return;
-  if (d.t === 'legend' && !d.moved) return;   // nur geklickt: der Klick auf die Legende läuft normal weiter
+  if ((d.t === 'legend' || d.t === 'panel') && !d.moved) return;   // nur geklickt: der Klick auf die Legende läuft normal weiter
   skipClick = true; setTimeout(() => { skipClick = false; }, 0);
   if (d.t === 'create' && !d.moved) {   // nur geklickt: Standardgröße
     const [x, y] = d.f0[0];
@@ -4282,6 +4312,9 @@ function bindK(el) {
       const ratio = S.figH / S.figW;
       if (k === 'figW') { S.figW = v; S.figH = r2(v * ratio); } else { S.figH = v; S.figW = r2(v / ratio); }
       syncUI();
+    } else if ((k === 'panelDx' || k === 'panelDy') && S.panelLock) {   // Abstand des Buchstabens: anderer Wert im selben Verhältnis (ohne Verhältnis 1:1)
+      const o = k === 'panelDx' ? 'panelDy' : 'panelDx', old = S[k];
+      S[o] = r2(old ? S[o] * v / old : S[o] || v); S[k] = v; mirrorK(o); mirrorK(k, el);
     } else { S[k] = v; mirrorK(k, el); }
     if (['palette', 'seqPal', 'seqRev'].includes(k)) swatches();
     if (AN_KEYS.includes(k)) updAnnStd();
@@ -4664,7 +4697,7 @@ function sanitizeStyle(o) {
     if (NON_STYLE.includes(k) || !(k in o)) continue;
     const d = DEF[k], v = o[k], opts = k === 'font' ? null : selectOptions(k);
     if (typeof d === 'boolean') { if (typeof v === 'boolean') out[k] = v; }
-    else if (typeof d === 'number') { if (typeof v === 'number' && isFinite(v) && v >= -1 && v <= 10000 && (!opts || opts.includes(String(v)))) out[k] = v; }
+    else if (typeof d === 'number') { if (typeof v === 'number' && isFinite(v) && v >= (k === 'panelDx' || k === 'panelDy' ? -1000 : -1) && v <= 10000 && (!opts || opts.includes(String(v)))) out[k] = v; }
     else if (typeof v !== 'string') continue;
     else if (HEX_RE.test(d)) { if (HEX_RE.test(v)) out[k] = v; }
     else if (opts) { if (opts.includes(v)) out[k] = v; }
@@ -5092,6 +5125,10 @@ function pythonCode() {
     L.push('komma = FuncFormatter(lambda v, p: f"{v:g}".replace(".", ","))');
     if (!sp.xCat || horiz) L.push('ax.xaxis.set_major_formatter(komma)');
     if (!horiz) L.push('ax.yaxis.set_major_formatter(komma)');
+  }
+  if (tt('panel')) {   // Teilbild-Buchstabe: Ecke der Abbildung bzw. Achse, Abstand in Punkten nach innen
+    const c = S.panelCorner || 'ul', r = c[1] === 'r', b = c[0] === 'l';
+    L.push(`ax.annotate(${pyText(S.panel.replace(/\*\*|\*|`/g, ''))}, xy=(${r ? 1 : 0}, ${b ? 0 : 1}), xycoords=${S.panelRef === 'plot' ? '"axes fraction"' : '"figure fraction"'}, xytext=(${pyNum(r2(r ? -S.panelDx : S.panelDx))}, ${pyNum(r2(b ? S.panelDy : -S.panelDy))}), textcoords="offset points", ha=${r ? '"right"' : '"left"'}, va=${b ? '"bottom"' : '"top"'}, fontsize=${pyNum(S.panelSize)}${S.panelBold ? ', fontweight="bold"' : ''}, annotation_clip=False)   # Teilbild-Buchstabe`);
   }
   const loc = { best: 'best', ur: 'upper right', ul: 'upper left', lr: 'lower right', ll: 'lower left' }[S.legendPos];
   if (S.legendPos === 'none') L.push('if ax.get_legend(): ax.get_legend().remove()');
