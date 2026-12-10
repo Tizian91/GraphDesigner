@@ -27,7 +27,7 @@ Das Gegenstück für Tabellen ist der [TableTransformer (Tabellen-Designer)](htt
 - **Formeln:** LaTeX in `$…$` wie bei matplotlib (z. B. `$\sigma_y$`, `m$^2$`, `$\mathrm{…}$`, `\alpha`), HTML-`<sub>`/`<sup>` und Markdown-Escapes wie `\_` – in Titeln, Achsen, Kategorien, Legende und im Python-Export
 - **Projekte:** Daten, Diagramm-Einstellungen und Stil als Projektdatei (`.diagramm`) speichern und später weiterbearbeiten (Strg+S, Strg+O, Speichern unter …); „Neu“ beginnt ein leeres Projekt und behält den Stil
 - **Stile:** eigene Stile im Browser oder in einem Ordner speichern, als JSON exportieren/importieren
-- **Export:** PNG mit DPI-Angabe (150/300/600 dpi), SVG, PDF über Drucken, „Für Word kopieren“ in Originalgröße, Python-Code (pandas, matplotlib, seaborn)
+- **Export:** PNG mit DPI-Angabe (150/300/600 dpi), SVG, PDF über Drucken, „Für Word kopieren“ in Originalgröße, Python-Code (pandas, matplotlib, seaborn). In Chrome und Edge fragt „Speichern“ nach Ordner und Dateiname (abschaltbar unter Export → „Speicherort beim Speichern abfragen“); andere Browser legen die Datei im Download-Ordner ab
 - **Vorschau:** Werte beim Überfahren, Reihen per Klick auf die Legende aus- und einblenden (abgewählte Reihen fehlen im Export in der Legende; in der Vorschau wahlweise ausgegraut oder ebenfalls weggelassen); eine Reihe, die nicht mehr gebraucht wird, mit 🗑 (links unter Reihen oder rechts bei der Reihe) ganz aus den Daten entfernen, rückgängig über den Hinweis; Titel und Texte per Doppelklick bearbeiten. Strg + Mausrad zoomt auf den Mauszeiger (nie den Browser), verschoben wird mit dem Mausrad (Shift = waagerecht), der mittleren Maustaste oder Leertaste + Ziehen
 
 ## Als App installieren (Microsoft Edge)

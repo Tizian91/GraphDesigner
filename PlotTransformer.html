@@ -462,6 +462,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
   <details open>
     <summary>Export</summary>
     <div class="row"><span>Dateiname</span><input class="wide" data-k="fileName"></div>
+    <div class="row" id="rowAskSave" title="Beim Speichern ein Fenster öffnen, in dem Ordner und Dateiname gewählt werden. Ohne Haken landet die Datei direkt im Download-Ordner des Browsers."><label><input type="checkbox" id="askSave" checked> Speicherort beim Speichern abfragen</label></div>
     <div class="btns"><button id="btnPng" class="primary">PNG speichern</button><button id="btnCopy">Bild kopieren</button><button id="btnWord">Für Word kopieren</button><button id="btnSvg">SVG speichern</button><button id="btnPdf">PDF (Drucken)</button></div>
     <div class="btns"><button id="btnPyCopy">Python-Code kopieren</button><button id="btnPySave">.py speichern</button></div>
     <details id="pyPrevBox" style="border:0;padding:0">
@@ -4663,7 +4664,8 @@ $('#btnLoadPreset').onclick = () => { const p = getUserPresets()[$('#userPresets
 $('#btnDelPreset').onclick = () => { const n = $('#userPresets').value; const p = getUserPresets(); if (n && p[n] && confirm(`Vorlage „${n}“ löschen?`)) { delete p[n]; setUserPresets(p); refreshUserPresets(); } };
 $('#btnExportStyle').onclick = async () => {
   const name = $('#presetName').value.trim() || safeName() + '-stil';
-  download(new Blob([JSON.stringify(styleOnly(), null, 2)], { type: 'application/json' }), name.replace(/[\\/:*?"<>|]/g, '_') + '.json');
+  try { if (!await saveFile(new Blob([JSON.stringify(styleOnly(), null, 2)], { type: 'application/json' }), name.replace(/[\\/:*?"<>|]/g, '_') + '.json', 'stil')) return; }
+  catch (err) { console.error(err); toast('Stil konnte nicht exportiert werden'); return; }
   if (dirOK) { try { if (await writeToDir(name)) toast(`Exportiert, Kopie in „${dirHandle.name}“ abgelegt`); } catch { toast('Kopie im Stil-Ordner fehlgeschlagen'); } }
 };
 $('#btnImportStyle').onclick = () => $('#styleFile').click();
@@ -4782,7 +4784,32 @@ function download(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-async function savePng() { try { download(await pngBlob(), safeName() + '.png'); } catch (err) { console.error(err); toast('PNG konnte nicht erzeugt werden'); } }
+// Speichern mit Rückfrage nach dem Ort („Speichern unter“), wo der Browser das kann (Chrome, Edge);
+// sonst wie bisher als Download. „data“ ist ein Blob oder eine Funktion, die ihn (auch asynchron) liefert –
+// so öffnet sich der Dialog sofort, noch während der Klick als Benutzeraktion gilt.
+const SAVE_TYPES = {
+  png: { description: 'PNG-Bild', accept: { 'image/png': ['.png'] } },
+  svg: { description: 'SVG-Grafik', accept: { 'image/svg+xml': ['.svg'] } },
+  py: { description: 'Python-Skript', accept: { 'text/x-python': ['.py'] } },
+  json: { description: 'JSON-Datei', accept: { 'application/json': ['.json'] } },
+};
+async function saveFile(data, name, kind = 'export') {
+  const get = () => typeof data === 'function' ? data() : data;
+  if (!('showSaveFilePicker' in window) || !$('#askSave').checked) { download(await get(), name); return true; }
+  const ext = name.split('.').pop().toLowerCase();
+  let h;
+  try { h = await window.showSaveFilePicker({ id: 'diagramm-' + kind, suggestedName: name, types: SAVE_TYPES[ext] ? [SAVE_TYPES[ext]] : undefined }); }
+  catch (e) {
+    if (e.name === 'AbortError') return false;               // abgebrochen
+    console.error(e); download(await get(), name); return true;   // Dialog nicht möglich → Download
+  }
+  const w = await h.createWritable();
+  try { await w.write(await get()); await w.close(); }
+  catch (e) { await w.abort().catch(() => { }); throw e; }
+  toast(`Gespeichert als „${h.name}“`);
+  return true;
+}
+async function savePng() { try { await saveFile(pngBlob, safeName() + '.png'); } catch (err) { console.error(err); toast('PNG konnte nicht erzeugt werden'); } }
 async function copyPng() {
   try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob() })]); toast('Bild in die Zwischenablage kopiert'); }
   catch (err) { toast('Kopieren nicht möglich – bitte „PNG speichern“ verwenden'); console.error(err); }
@@ -4799,7 +4826,7 @@ async function copyForWord() {
     toast('Kopiert – in Word mit Strg+V einfügen');
   } catch (err) { console.error(err); toast('Kopieren nicht möglich – bitte „PNG speichern“ oder „SVG speichern“ verwenden'); }
 }
-function saveSvg() { download(new Blob([svgFile()], { type: 'image/svg+xml' }), safeName() + '.svg'); }
+async function saveSvg() { try { await saveFile(() => new Blob([svgFile()], { type: 'image/svg+xml' }), safeName() + '.svg'); } catch (err) { console.error(err); toast('SVG konnte nicht gespeichert werden'); } }
 function printPdf() {
   const pl = exportPlot();
   const wmm = f2(pl.W * 25.4 / 96), hmm = f2(pl.H * 25.4 / 96);
@@ -5118,7 +5145,7 @@ function pyAnnots(L, cf) {
   L.push(...out);
 }
 $('#btnPyCopy').onclick = () => copyText(pythonCode(), 'Python-Code kopiert');
-$('#btnPySave').onclick = () => download(new Blob([pythonCode()], { type: 'text/x-python' }), safeName() + '.py');
+$('#btnPySave').onclick = () => saveFile(() => new Blob([pythonCode()], { type: 'text/x-python' }), safeName() + '.py').catch(err => { console.error(err); toast('Python-Datei konnte nicht gespeichert werden'); });
 $('#pyPrevBox').addEventListener('toggle', render);
 
 /* ---------- Speichern im Browser ---------- */
@@ -5131,7 +5158,7 @@ function saveSoon() {
     try { localStorage.setItem(STORE, JSON.stringify({ S, P, src: $('#src').value, tIdx, projName, projClean: !!projName && !projDirty })); } catch { }
   }, 400);
 }
-function saveUI() { try { localStorage.setItem(STORE + '.ui', JSON.stringify({ fit: $('#fit').checked, zoom, tips: $('#tips').checked, lock: $('#lockAspect').checked })); } catch { } }
+function saveUI() { try { localStorage.setItem(STORE + '.ui', JSON.stringify({ fit: $('#fit').checked, zoom, tips: $('#tips').checked, askSave: $('#askSave').checked, lock: $('#lockAspect').checked })); } catch { } }
 // Annotation aus Datei oder Speicher prüfen: bekannter Typ, endliche Punkte, nur gültige Stilwerte
 function sanitizeAnn(a) {
   if (!a || typeof a !== 'object' || !ANAME[a.type] || !Array.isArray(a.p)) return null;
@@ -5190,11 +5217,12 @@ function restore() {
   if (st && st.P) P = sanitizeP(st.P);
   tIdx = (st && st.tIdx) || 0;
   let ui = null; try { ui = JSON.parse(localStorage.getItem(STORE + '.ui')); } catch { }
-  if (ui) { $('#fit').checked = ui.fit !== false; $('#tips').checked = ui.tips !== false; $('#lockAspect').checked = !!ui.lock; if (ui.zoom) { zoom = ui.zoom; $('#zoom').value = Math.round(zoom * 100); $('#zoomLbl').textContent = Math.round(zoom * 100) + ' %'; } }
+  if (ui) { $('#fit').checked = ui.fit !== false; $('#tips').checked = ui.tips !== false; $('#askSave').checked = ui.askSave !== false; $('#lockAspect').checked = !!ui.lock; if (ui.zoom) { zoom = ui.zoom; $('#zoom').value = Math.round(zoom * 100); $('#zoomLbl').textContent = Math.round(zoom * 100) + ' %'; } }
   parseSrc();
   return st;
 }
-$('#tips').onchange = saveUI;
+$('#tips').onchange = $('#askSave').onchange = saveUI;
+if (!('showSaveFilePicker' in window)) $('#rowAskSave').hidden = true;   // z. B. Firefox: der Browser entscheidet selbst
 /* ---------- Projekte: Daten, Diagramm und Stil in einer Datei speichern und wieder öffnen ---------- */
 const PROJ_EXT = '.diagramm';
 const PROJ_TYPES = [{ description: 'Diagramm-Projekt', accept: { 'application/json': [PROJ_EXT, '.json'] } }];

@@ -43,6 +43,24 @@ document.getElementById('app').onload = async () => {
     check('1.234 ist mehrdeutig', w.decVote('1.234'), null);
     check('0,123 ist Dezimalkomma', w.decVote('0,123'), ',');
     check('1.234.567 → Punkt ist Tausendertrenner', w.decVote('1.234.567'), ',');
+    // Speichern: mit „Speicherort abfragen“ öffnet sich der Dialog; die Daten werden erst danach erzeugt
+    {
+      const log = [], realPick = w.showSaveFilePicker, realDl = w.download;
+      w.showSaveFilePicker = async o => { log.push('pick:' + o.suggestedName + ':' + Object.keys(o.types[0].accept)[0]); return { name: 'ziel.svg', createWritable: async () => ({ write: async b => log.push('write:' + (await b.text()).slice(0, 5)), close: async () => log.push('close') }) }; };
+      w.download = (b, n) => log.push('download:' + n);
+      ev(`$('#askSave').checked = true`);
+      check('Speichern unter: Rückgabe', await w.saveFile(() => { log.push('make'); return new Blob(['hallo welt']); }, 'a.svg'), true);
+      check('Speichern unter: Dialog vor dem Erzeugen, dann schreiben', log, ['pick:a.svg:image/svg+xml', 'make', 'write:hallo', 'close']);
+      log.length = 0;
+      w.showSaveFilePicker = async () => { throw new w.DOMException('x', 'AbortError'); };
+      check('Speichern unter: abgebrochen', [await w.saveFile(() => { log.push('make'); return new Blob(['x']); }, 'a.py'), log], [false, []]);
+      ev(`$('#askSave').checked = false`);
+      await w.saveFile(new Blob(['x']), 'b.png');
+      check('ohne Abfrage: Download', log, ['download:b.png']);
+      ev(`$('#askSave').checked = true`);
+      w.showSaveFilePicker = realPick; w.download = realDl;
+      if (!realPick) delete w.showSaveFilePicker;
+    }
     // Datum
     check('TT.MM.JJJJ', w.parseDate('24.12.2025'), Date.UTC(2025, 11, 24));
     check('ISO mit Uhrzeit', w.parseDate('2025-03-01T12:30:00'), Date.UTC(2025, 2, 1, 12, 30));
