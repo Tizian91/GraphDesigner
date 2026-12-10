@@ -27,6 +27,10 @@ function check(name, got, exp, tol = 1e-9) {
 const text = async f => (await fetch(f)).text();
 document.getElementById('app').onload = async () => {
   const w = document.getElementById('app').contentWindow, ev = s => w.eval(s);
+  // Auswahldialog beim Öffnen und Anhängen: in den Tests sofort bestätigen (pickNext ändert vorher die Auswahl,
+  // pickCancel bricht ab). Der iframe ist unsichtbar, dort feuert „close“ nicht verlässlich – daher onclose direkt.
+  w.pickNext = null; w.pickCancel = false;
+  ev(`$('#pickDlg').showModal = function () { if (window.pickNext) window.pickNext(this); this.returnValue = window.pickCancel ? 'cancel' : 'ok'; this.onclose(); }`);
   try {
     // Zahlen erkennen (deutsche und englische Formate)
     check('1.234,5 mit Komma', w.parseNum('1.234,5', ','), 1234.5);
@@ -132,6 +136,48 @@ document.getElementById('app').onload = async () => {
     ev(`S={...DEF};P=freshP();seriesSig='';srcName='versuch.csv';$('#src').value='Zeit;Spannung\\n0;1';parseSrc();`);
     await w.loadFiles([csvFile('b.csv', 'Zeit;Spannung\n0;2')], true);
     check('Anhängen an einzelne Datei: deren Name in „Datei“', ev(`D.cols.find(c => c.name === 'Datei').val`), ['versuch', 'b']);
+    w.pickNext = dlg => { dlg.querySelector('[data-c="Strom"]').checked = false; dlg.querySelector('[data-f="1"]').checked = false; };
+    await w.loadFiles([csvFile('c.csv', 'Zeit;Spannung;Strom\n1;3;9'), csvFile('d.csv', 'Zeit;Spannung;Strom\n2;4;8')], true);
+    w.pickNext = null;
+    check('Anhängen mit Auswahl: nur gewählte Datei und Spalten', ev(`[D.cols.map(c => c.name), D.cols.find(c => c.name === 'Datei').val]`), [['Zeit', 'Spannung', 'Datei'], ['versuch', 'b', 'c']]);
+    ev(`$('#src').value='x;A;B\\n1;1;2\\n2;3;4';P.useHeader=true;P.ys=[];P.x='';P.hue='';P.type='line';seriesSig='';parseSrc();renderNow();removeSeriesData('B')`);
+    check('Reihe aus den Daten entfernen: Spalte B fällt weg', ev(`$('#src').value`), 'x\tA\n1\t1\n2\t3');
+    // Öffnen einer Datei: Spalten auswählen
+    ev(`P.useHeader=true`);
+    await w.loadFile(csvFile('e.csv', 'x;A;B;C\n1;2;3;4'));
+    check('Öffnen, alles übernommen: Text bleibt wie in der Datei', ev(`$('#src').value`), 'x;A;B;C\n1;2;3;4');
+    w.pickNext = dlg => { dlg.querySelector('[data-c="B"]').checked = false; };
+    await w.loadFile(csvFile('f.csv', 'x;A;B;C\n1;2;3;4'));
+    w.pickNext = null;
+    check('Öffnen mit Auswahl: B fehlt', ev(`$('#src').value`), 'x\tA\tC\n1\t2\t4');
+    w.pickCancel = true;
+    await w.loadFile(csvFile('g.csv', 'u;v;w\n1;2;3'));
+    w.pickCancel = false;
+    check('Öffnen abgebrochen: Daten bleiben', ev(`$('#src').value`), 'x\tA\tC\n1\t2\t4');
+    w.pickNext = dlg => { dlg.querySelector('[data-c="Spalte 2"]').checked = false; };
+    ev(`P.useHeader=false`);
+    await w.loadFile(csvFile('h.csv', '1;2;3\n4;5;6'));
+    w.pickNext = null;
+    check('Öffnen ohne Kopfzeile: nach Position gewählt', ev(`$('#src').value`), '1\t3\n4\t6');
+    ev(`P.useHeader=true`);
+    w.pickNext = dlg => { dlg.querySelector('[data-c="Strom"]').checked = false; };
+    await w.loadFiles([csvFile('m1.csv', 'Zeit;Spannung;Strom\n0;1;2'), csvFile('m2.csv', 'Zeit;Spannung;Strom\n0;3;4')], false);
+    w.pickNext = null;
+    check('Mehrere Dateien öffnen mit Auswahl', ev(`D.cols.map(c => c.name)`), ['Zeit', 'Spannung', 'Datei']);
+    // Kennung je Datei (Spalte „Datei“) frei wählbar
+    w.pickNext = dlg => { dlg.querySelector('[data-n="0"]').value = 'Probe A'; };
+    await w.loadFile(csvFile('roh_0815.csv', 'x;U;I\n1;2;3'));
+    w.pickNext = null;
+    check('Öffnen mit Kennung: Spalte „Datei“ angefügt, Farbe danach', ev(`[D.cols.map(c => c.name), D.cols.find(c => c.name === 'Datei').val, P.hue]`), [['x', 'U', 'I', 'Datei'], ['Probe A'], 'Datei']);
+    w.pickNext = dlg => { dlg.querySelector('[data-n="0"]').value = 'Probe B'; };
+    await w.loadFiles([csvFile('roh_0816.csv', 'x;U;I\n1;4;5')], true);
+    w.pickNext = null;
+    check('Anhängen mit eigener Kennung: gleiche Spalten, getrennte Reihen', ev(`[D.cols.find(c => c.name === 'Datei').val, pipeline().series.map(s => s.key)]`), [['Probe A', 'Probe B'], ['Probe A | U', 'Probe A | I', 'Probe B | U', 'Probe B | I']]);
+    ev(`$('#src').value='x;U\\n1;2';P.hue='';P.useHeader=true;srcName='alt.csv';seriesSig='';parseSrc();`);
+    w.pickNext = dlg => { dlg.querySelector('[data-cur]').value = 'Referenz'; dlg.querySelector('[data-n="0"]').value = 'Messung'; };
+    await w.loadFiles([csvFile('neu.csv', 'x;U\n1;3')], true);
+    w.pickNext = null;
+    check('Anhängen: Kennung der bisherigen Daten wählbar', ev(`D.cols.find(c => c.name === 'Datei').val`), ['Referenz', 'Messung']);
     ev(`S={...DEF};P=freshP();seriesSig='';$('#src').value='';parseSrc();`);
     await w.loadFiles([csvFile('N0.csv', 'Energy loss (eV),"Netto S · ROI"\n63.9,\n64.1,1.5\n64.3,2.5'), csvFile('N50.csv', 'Energy loss (eV),"Netto Mo · ROI"\n63.0,\n63.2,7.5\n63.4,8.5')], false);
     ev('renderNow()');
