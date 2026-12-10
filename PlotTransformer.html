@@ -134,12 +134,13 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
 #toast.show{opacity:.95}
 #toast.act{pointer-events:auto}
 #toast button{margin-left:12px}
-#pickDlg{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;width:min(520px,92vw);max-height:80vh;overflow:auto;padding:14px 16px}
+#pickDlg{background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;width:min(680px,94vw);max-height:80vh;overflow:auto;padding:14px 16px}
 #pickDlg::backdrop{background:rgba(0,0,0,.35)}
 #pickDlg .pk{display:flex;gap:6px;align-items:center;padding:2px 0}
 #pickDlg .pk .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pickDlg .pk .hint{margin:0;white-space:nowrap}
 #pickDlg .pkn{width:150px}
+#pickDlg .pkl{display:flex;gap:6px;align-items:center;flex:1;min-width:0}
 #pickDlg .btns{display:flex;gap:6px;margin-top:10px}
 @media (max-width:820px){main{flex-direction:column}aside{width:auto!important;max-width:none;max-height:45vh;flex:0 1 auto;border-bottom:1px solid var(--border)}#stage{min-height:160px}#splitter,#splitterR{display:none}
   #right.collapsed{width:auto!important;height:36px}#right.collapsed .rhead{writing-mode:horizontal-tb}}
@@ -176,6 +177,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
       <select id="sampleSel" title="Beispieldaten laden"><option value="">Beispiel…</option></select>
     </div>
     <div class="row"><label><input type="checkbox" data-p="useHeader"> Erste Zeile ist Kopfzeile</label></div>
+    <div class="row" title="Steht vor der Tabelle ein Kopfblock (z. B. Metadaten eines Messprogramms), wird er übersprungen. 0 = automatisch erkennen, sonst die Nummer der Zeile mit den Spaltennamen"><span>Kopfzeile in Zeile (0 = automatisch)</span><input type="number" min="0" step="1" data-p="hdrRow" style="width:60px"></div>
     <div class="row" title="Lange Form: Eine Spalte nennt, was der Wert ist (z. B. Mean, Upper, Lower). Ihre Werte werden zu eigenen Spalten."><span>Kennungsspalte (lange Form)</span><select data-p="roleCol" id="roleSel"></select></div>
     <div class="row" id="rowFileCols" hidden title="Zusammengeführte Dateien, in denen jede Datei eigene Messwert-Spalten hat (z. B. nach der Probe benannt). Zusammenlegen: eine Spalte „Wert“, die Spalte „Datei“ trennt die Reihen, die Legende zeigt die Dateinamen. Getrennt lassen: jede Spalte ist eine Reihe, die Legende zeigt die Spaltennamen. Das Eingabefeld behält immer die getrennten Spalten"><span>Messwert-Spalten der Dateien</span><select data-p="fileCols"><option value="merge">zu „Wert“ zusammenlegen</option><option value="separate">getrennt lassen</option></select></div>
     <div id="dataInfo" class="hint"></div>
@@ -648,7 +650,7 @@ const STYLES = {
 const SIZES = [['Einspaltig 8,5 cm', 8.5, 6], ['Zweispaltig 17 cm', 17, 10], ['Folie 16:9', 25.4, 14.29], ['A4 quer', 27.7, 19]];
 
 const freshP = () => ({
-  type: 'line', x: '', ys: [], hue: '', style: '', size: '', hueBins: 0, useHeader: true,
+  type: 'line', x: '', ys: [], hue: '', style: '', size: '', hueBins: 0, useHeader: true, hdrRow: 0,
   agg: 'mean', err: 'none', errStyle: 'band', sortX: true, connectGaps: false, trend: false, trendEq: true,
   // Trendlinie: Modell (TREND_TYPES), Grad beim Polynom, Anpassung zwischen trendLo und trendHi (leer = offen), gezeichnet über TREND_DRAW
   trendType: 'lin', trendDeg: 2, trendLo: '', trendHi: '', trendDraw: 'fit',
@@ -928,6 +930,43 @@ function makeCol(name, raw, votes, tblDec) {
   const val = type === 'num' ? nums : type === 'date' ? dates : raw.map(s => isNA(s) ? null : s);
   const good = type === 'num' ? nN : type === 'date' ? nD : ne.length;
   return { name, type, auto, raw, val, dec, pct: type === 'num' && ne.some(s => /%\s*$/.test(s)), bad: ne.length - good };
+}
+/* ---------- Kopfblock überspringen, doppelte Spalten zusammenfassen ---------- */
+// Messprogramme schreiben oft einen Kopfblock (Metadaten wie „Element;Mo“) vor die eigentliche Tabelle. Gesucht wird die
+// erste Zeile, ab der mindestens fünf Zeilen hintereinander überwiegend Zahlen enthalten; die Zeile davor ist die
+// Kopfzeile, wenn sie Text ist und mindestens drei Zeilen davor stehen (eine Einheitenzeile unter dem Kopf bleibt so unberührt).
+const isNumCell = s => NUMISH.test(cleanNum(s));
+function rowKind(r) {
+  const ne = r.filter(s => !isNA(s ?? ''));
+  if (!ne.length) return 'empty';
+  return ne.filter(isNumCell).length * 2 >= ne.length ? 'num' : 'text';
+}
+function detectHeaderRow(rows) {
+  const n = Math.min(rows.length, 300);
+  for (let d = 1; d < n; d++) {
+    if (rowKind(rows[d]) !== 'num') continue;
+    let k = 0, ok = true;
+    for (let j = d; j < rows.length && k < 5; j++) { const t = rowKind(rows[j]); if (t === 'empty') continue; if (t !== 'num') { ok = false; break; } k++; }
+    if (!ok) continue;
+    const h = d - 1;
+    return h >= 3 && rowKind(rows[h]) === 'text' ? h : 0;
+  }
+  return 0;
+}
+// Ergebnis: { rows (ab der Kopfzeile, ohne doppelte Spalten), skip: übersprungene Zeilen, dup: ausgelassene Spaltennamen }.
+// hdrRow: 0 = automatisch, sonst Nummer der Kopfzeile (ab 1). Doppelt heißt: gleicher Spaltenname und in jeder Zeile
+// gleiche Werte wie eine Spalte davor (z. B. dieselbe Energie-Achse je Messung nebeneinander).
+function tidyRows(rows, useHeader = P.useHeader, hdrRow = P.hdrRow) {
+  if (!useHeader || rows.length < 2) return { rows, skip: 0, dup: [] };
+  const h = hdrRow > 0 ? Math.min(Math.round(hdrRow) - 1, rows.length - 2) : detectHeaderRow(rows);
+  const body = h ? rows.slice(h) : rows;
+  const w = Math.max(...body.map(r => r.length)), hd = c => String(body[0][c] ?? '').trim();
+  const same = (a, b) => body.every((r, i) => !i || String(r[a] ?? '').trim() === String(r[b] ?? '').trim());
+  const drop = new Set();
+  for (let c = 1; c < w; c++) for (let p = 0; p < c; p++) if (!drop.has(p) && hd(c) && hd(c) === hd(p) && same(c, p)) { drop.add(c); break; }
+  if (!h && !drop.size) return { rows, skip: 0, dup: [] };
+  const keep = Array.from({ length: w }, (_, c) => c).filter(c => !drop.has(c));
+  return { rows: drop.size ? body.map(r => keep.map(c => r[c] ?? '')) : body, skip: h, dup: [...drop].map(hd) };
 }
 function buildData(rows, useHeader = P.useHeader) {
   const n = Math.max(1, ...rows.map(r => r.length));
@@ -3059,6 +3098,7 @@ const SAMPLES = {
 const DEFAULT_SAMPLE = 'Messreihe (CSV, Dezimalkomma)';
 
 /* ---------- Daten-Eingabe ---------- */
+let tidied = { skip: 0, dup: [] };   // tidyRows der aktuellen Tabelle: übersprungener Kopfblock, ausgelassene doppelte Spalten
 let fileMerge = null;   // mergeFileCols(D) der aktuellen Daten, null = nichts zusammenzulegen
 function parseSrc() {
   tables = parseInput($('#src').value);
@@ -3070,7 +3110,8 @@ function parseSrc() {
   rebuildData();
 }
 function rebuildData() {
-  D0 = tables.length ? buildData(tables[tIdx].rows) : { cols: [], n: 0 };
+  tidied = tables.length ? tidyRows(tables[tIdx].rows) : { skip: 0, dup: [] };
+  D0 = tables.length ? buildData(tidied.rows) : { cols: [], n: 0 };
   roleUsed = P.roleCol === '-' ? '' : D0.cols.some(c => c.name === P.roleCol && c.type === 'cat') ? P.roleCol : detectRoleCol(D0);
   const pv = roleUsed ? pivotRoles(D0, roleUsed) : null;
   if (!pv) roleUsed = '';
@@ -3139,6 +3180,8 @@ function buildDataPanel() {
     rebuildData(); render();
   });
   const info = [`${D.n} Zeilen × ${cols.length} Spalten`];
+  if (tidied.skip) info.push(`Kopfblock übersprungen: Spaltennamen aus Zeile ${tidied.skip + 1}, ${tidied.skip} Zeilen davor ausgelassen (Einstellung „Kopfzeile in Zeile“)`);
+  if (tidied.dup.length) info.push(`${tidied.dup.length} doppelte Spalte${tidied.dup.length === 1 ? "" : "n"} mit gleichen Werten ausgelassen: ${[...new Set(tidied.dup)].join(", ")}`);
   if (roleUsed) info.push(`lange Form umgeformt: Werte aus „${roleUsed}“ sind jetzt Spalten (Vorschau zeigt das Ergebnis)`);
   if (fileMerge && P.fileCols !== 'separate') info.push(`${fileMerge.cols.length} Messwert-Spalten der Dateien zu „${fileMerge.names.join('“, „')}“ zusammengelegt (Vorschau zeigt das Ergebnis)`);
   const pct = cols.filter(c => c.pct).map(c => c.name);
@@ -4238,7 +4281,7 @@ $$('[data-p]').forEach(el => {
     let v = el.type === 'checkbox' ? el.checked : (el.type === 'number' || el.dataset.num) ? parseFloat(el.value) : el.value;
     if (typeof v === 'number' && isNaN(v)) return;
     setPath(P, k, v);
-    if (k === 'useHeader' || k === 'roleCol') { if (k === 'roleCol') P.ys = []; seriesSig = ''; rebuildData(); }
+    if (k === 'useHeader' || k === 'roleCol' || k === 'hdrRow') { if (k === 'roleCol') P.ys = []; seriesSig = ''; rebuildData(); }
     if (k === 'fileCols') { P.ys = []; fileHue(true); seriesSig = ''; rebuildData(); }
     if (k === 'err' && v === 'cols' && !P.errCols.hi && !P.errCols.lo) { const g = guessErrCols(D); if (g) P.errCols = g; }
     if (['x', 'hue', 'style', 'size', 'bar.stat', 'bar.mode', 'bar.orient', 'hist.binMode'].includes(k)) buildColumnSelects();
@@ -4309,18 +4352,21 @@ function loadFile(f, handle) {
 // Eine Tabelle vor dem Öffnen auf die gewählten Spalten kürzen. Ergebnis: dieselben rows, wenn alles bleibt
 // (oder nichts zu wählen ist), gekürzte Zeilen, oder null = abgebrochen. Ohne Kopfzeile gelten die Namen „Spalte n“.
 async function pickTable(rows, file) {
-  const w = Math.max(...rows.map(r => r.length)), hdr = P.useHeader && rows.length > 1;
-  const full = hdr ? rows : [Array.from({ length: w }, (_, c) => `Spalte ${c + 1}`), ...rows];
+  P.hdrRow = 0;   // neue Datei: Kopfzeile wieder automatisch erkennen
+  const base = tidyRows(rows).rows;   // Kopfblock und doppelte Spalten schon in der Auswahl weglassen
+  const w = Math.max(...base.map(r => r.length)), hdr = P.useHeader && base.length > 1;
+  const full = hdr ? base : [Array.from({ length: w }, (_, c) => `Spalte ${c + 1}`), ...base];
   const res = await pickAppend([{ name: '', file, rows: full }], null);
   if (!res) return null;
   const out = res[0].rows, label = res[0].name;
+  if (!hdr && res[0].renamed) { P.useHeader = true; return label ? out.map((r, i) => [...r, i ? label : SRC_COL]) : out; }   // eigene Namen brauchen eine Kopfzeile
   if (label) {
     // Kennung gewählt: Spalte „Datei“ anfügen (wie beim Zusammenführen), dafür gilt die erste Zeile als Kopfzeile
     P.useHeader = true; if (!P.types[SRC_COL]) P.types[SRC_COL] = 'cat';
     if (!P.hue || P.hue === VAR) P.hue = SRC_COL;
     return out.map((r, i) => [...r, i ? label : SRC_COL]);
   }
-  if (out[0].length === w && out.length === full.length) return rows;
+  if (out[0].length === w && !res[0].renamed) return rows;   // alles übernommen: Text bleibt wie in der Datei
   return hdr ? out : out.slice(1);
 }
 // Eine Datei wie bisher öffnen, mehrere zusammenführen (Projektdateien nur einzeln)
@@ -4348,7 +4394,7 @@ async function loadFiles(files, append) {
   const withHdr = rows => header ? rows : [Array.from({ length: Math.max(...rows.map(r => r.length)) }, (_, c) => `Spalte ${c + 1}`), ...rows];   // ohne Kopfzeile: nach Position
   const parts = [], skipped = [];
   let used = [];
-  const cur = append && tables[tIdx] && tables[tIdx].rows.length ? withHdr(tables[tIdx].rows) : null;
+  const cur = append && tables[tIdx] && tables[tIdx].rows.length ? withHdr(tidyRows(tables[tIdx].rows).rows) : null;
   if (cur) {
     // Bisherige Daten: vorhandene Spalte „Datei“ übernehmen, sonst nach der zuletzt geöffneten Datei benennen
     const si = cur[0].findIndex(c => String(c).trim() === SRC_COL);
@@ -4360,7 +4406,7 @@ async function loadFiles(files, append) {
   let added = [];
   for (let i = 0; i < files.length; i++) {
     try {
-      const rows = await readFileRows(files[i]);
+      const rows = tidyRows(await readFileRows(files[i]), header, 0).rows;   // Kopfblock je Datei automatisch überspringen
       if (rows.length > (header ? 1 : 0)) added.push({ name: labels[i], file: files[i].name, rows: withHdr(rows) });
       else skipped.push(files[i].name);
     } catch (err) { console.error(err); skipped.push(files[i].name); }
@@ -4374,7 +4420,7 @@ async function loadFiles(files, append) {
   const rows = combineTables(parts);
   wb = null; $('#sheetSel').hidden = true;
   $('#src').value = toTSV(rows);
-  P.useHeader = true;
+  P.useHeader = true; P.hdrRow = 0;   // zusammengeführt: saubere Tabelle mit Kopfzeile oben
   if (!P.types[SRC_COL]) P.types[SRC_COL] = 'cat';   // Dateinamen wie „1“, „2“ sind Namen, keine Zahlen
   tIdx = 0; seriesSig = ''; parseSrc();
   if (fileMerge) { P.ys = []; if (fileMerge.x) P.x = fileMerge.x; }   // Y passend zur Darstellung neu wählen
@@ -4401,11 +4447,12 @@ function pickAppend(parts, curNames, curPart = null) {
   const opening = !curNames, single = opening && parts.length === 1;
   const hdrs = parts.map(p => hdrNames(p.rows)), names = [];
   hdrs.forEach(h => h.forEach(n => { if (n !== SRC_COL && !names.includes(n)) names.push(n); }));
-  if (single && names.length < 3) return Promise.resolve(parts);   // eine Datei mit X und einer Spalte öffnen: nichts zu wählen
   const filled = n => parts.reduce((s, p, k) => { const i = hdrs[k].indexOf(n); return s + (i < 0 ? 0 : p.rows.slice(1).filter(r => !isNA(r[i] ?? '')).length); }, 0);
   const inFiles = n => hdrs.filter(h => h.includes(n)).length;
   const own = k => hdrs[k].includes(SRC_COL);   // Datei bringt die Spalte „Datei“ schon mit (z. B. früher zusammengeführt)
-  const chk = (attr, v, label, note) => `<label class="pk"><input type="checkbox" ${attr}="${esc(v)}" checked><span class="nm">${esc(label)}</span><span class="hint">${esc(note)}</span></label>`;
+  // Spalte: Häkchen, Name, Hinweise und ein Feld für einen eigenen Namen (leer = Name aus der Datei)
+  const chk = (attr, v, label, note) => `<div class="pk"><label class="pkl"><input type="checkbox" ${attr}="${esc(v)}" checked><span class="nm" title="${esc(label)}">${esc(label)}</span></label><span class="hint">${esc(note)}</span>` +
+    `<input class="pkn" data-r="${esc(v)}" placeholder="umbenennen …" title="Eigener Name für diese Spalte (Reihe), leer = Name aus der Datei. Beim Anhängen: Name einer vorhandenen Spalte wählen, um die Werte dort einzureihen"></div>`;
   const nameIn = (attr, v, ph) => `<input class="pkn" ${attr} value="${esc(v)}" placeholder="${esc(ph)}" title="Kennung in der Spalte „Datei“: trennt diese Daten als eigene Reihe, erscheint in der Legende">`;
   const fileRow = (p, k) => `<div class="pk">${parts.length > 1 ? `<input type="checkbox" data-f="${k}" checked>` : ''}<span class="nm" title="${esc(p.file)}">${esc(p.file)}</span>` +
     `<span class="hint">${p.rows.length - 1} Zeile${p.rows.length === 2 ? '' : 'n'}</span>` + (own(k) ? '<span class="hint">Kennung aus der Datei</span>' : nameIn(`data-n="${k}"`, single ? '' : p.name, single ? 'Kennung (optional)' : p.name)) + '</div>';
@@ -4418,7 +4465,7 @@ function pickAppend(parts, curNames, curPart = null) {
     names.map(n => chk('data-c', n, n, [
       opening ? '' : n === P.x ? 'X-Achse' : '', opening ? '' : curNames.includes(n) ? 'gibt es schon' : 'neu',
       parts.length > 1 ? `in ${inFiles(n)} von ${parts.length} Dateien` : '', `${filled(n)} Werte`].filter(Boolean).join(' · '))).join('') +
-    (opening ? '<p class="hint">Die Spalte für die X-Achse bitte mit übernehmen. Weggelassene Spalten kommen gar nicht erst in die Daten.' +
+    (opening ? '<p class="hint">Die Spalte für die X-Achse bitte mit übernehmen. Weggelassene Spalten kommen gar nicht erst in die Daten. Rechts lässt sich jede Spalte umbenennen; der Name erscheint dann als Reihe in der Legende.' +
         (single ? ' Mit einer Kennung bekommt die Tabelle die Spalte „Datei“ – praktisch, wenn später weitere Dateien mit gleichen Spaltennamen angehängt werden.' : '') + '</p>'
       : '<p class="hint">Die Spalte der X-Achse bitte mit übernehmen, sonst fehlen den neuen Zeilen die X-Werte. Gleiche Kennungen ergeben eine gemeinsame Reihe.</p>');
   $('#pickTitle').textContent = opening ? 'Was soll übernommen werden?' : 'Was soll angehängt werden?';
@@ -4437,9 +4484,14 @@ function pickAppend(parts, curNames, curPart = null) {
       const nm = k => { const i = dlg.querySelector(`[data-n="${k}"]`); return i ? i.value.trim() || (single ? '' : parts[k].name) : parts[k].name; };
       const ci = dlg.querySelector('[data-cur]');
       if (curPart && ci) curPart.name = ci.value.trim() || curPart.name;
+      const ren = new Map([...dlg.querySelectorAll('[data-r]')].map(i => [i.dataset.r, i.value.trim()]).filter(([n, v]) => v && v !== n));
       const keep = (parts.length > 1 ? fs : [0]).map(k => {
         const idx = hdrs[k].map((n, i) => cs.has(n) || n === SRC_COL ? i : -1).filter(i => i >= 0);
-        return idx.length ? { ...parts[k], name: nm(k), rows: parts[k].rows.map(r => idx.map(i => r[i] ?? '')) } : null;
+        if (!idx.length) return null;
+        const rows = parts[k].rows.map(r => idx.map(i => r[i] ?? ''));
+        const renamed = idx.some(i => ren.has(hdrs[k][i]));
+        if (renamed) rows[0] = idx.map((i, j) => ren.get(hdrs[k][i]) ?? rows[0][j]);
+        return { ...parts[k], name: nm(k), rows, renamed };
       }).filter(p => p && p.rows.slice(1).some(r => r.some(v => !isNA(v))));
       done(keep.length ? keep : null);
     };
@@ -4486,14 +4538,14 @@ function removeSeriesData(key) {
   const keepCols = cols.map((_, ci) => ci).filter(ci => !cleared.has(ci) || keepRows.some(r => !isNA(raws[ci][r])));
   const out = keepRows.map(r => keepCols.map(ci => raws[ci][r]));
   if (P.useHeader) out.unshift(keepCols.map(ci => cols[ci].name));
-  const before = { src: $('#src').value, tIdx }, name = plainRich(s.legend || s.label);
-  $('#src').value = toTSV(out);
+  const before = { src: $('#src').value, tIdx, hdrRow: P.hdrRow }, name = plainRich(s.legend || s.label);
+  $('#src').value = toTSV(out); P.hdrRow = 0;   // geschrieben wird die bereinigte Tabelle, Kopfzeile oben
   wb = null; $('#sheetSel').hidden = true; tIdx = 0; seriesSig = '';
   if (sel && sel.kind === 'series' && sel.key === key) setSel(null);
   parseSrc(); render();
   const gone = cols.length - keepCols.length;
   toast(`„${name}“ aus den Daten entfernt (${del.size} Zeilen${gone ? `, ${gone} Spalte${gone === 1 ? '' : 'n'}` : ''} weniger)`, {
-    label: 'Rückgängig', fn: () => { $('#src').value = before.src; tIdx = before.tIdx; seriesSig = ''; parseSrc(); render(); toast(`„${name}“ wiederhergestellt`); } });
+    label: 'Rückgängig', fn: () => { $('#src').value = before.src; tIdx = before.tIdx; P.hdrRow = before.hdrRow; syncUI(); seriesSig = ''; parseSrc(); render(); toast(`„${name}“ wiederhergestellt`); } });
 }
 let xlsxP = null;
 function loadSheetJS() {

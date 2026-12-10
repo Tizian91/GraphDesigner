@@ -178,6 +178,32 @@ document.getElementById('app').onload = async () => {
     await w.loadFiles([csvFile('neu.csv', 'x;U\n1;3')], true);
     w.pickNext = null;
     check('Anhängen: Kennung der bisherigen Daten wählbar', ev(`D.cols.find(c => c.name === 'Datei').val`), ['Referenz', 'Messung']);
+    // Kopfblock (Metadaten) vor der Tabelle, X-Spalte je Messung doppelt (wie ein ELNES-Export)
+    const pre = 'Name;Mo dünn;Name;S dünn\nROI;dünn;ROI;dünn\nElement;Mo;Element;S\nPixel;313;Pixel;313\nS/N;176,1;S/N;3016,2\nOnset (eV);227;Onset (eV);165\n' +
+      'Energie (eV);Netto Mo;Energie (eV);Netto S\n63,9;;63,9;\n64,1;0,1;64,1;0,2\n64,3;0,3;64,3;0,4\n64,5;0,5;64,5;0,6\n64,7;0,7;64,7;0,8\n64,9;0,9;64,9;1,0';
+    await w.loadFile(csvFile('elnes.csv', pre));
+    check('Kopfblock übersprungen, doppelte X-Spalte zusammengefasst', ev(`[D.cols.map(c => c.name), D.n, tidied.skip, tidied.dup]`), [['Energie (eV)', 'Netto Mo', 'Netto S'], 6, 6, ['Energie (eV)']]);
+    check('Kopfblock: Eingabe bleibt wie in der Datei', ev(`$('#src').value`), pre);
+    ev('renderNow()');
+    check('Kopfblock: Reihen nach den echten Spaltennamen', ev(`[P.x, R.res.series.map(s => s.key)]`), ['Energie (eV)', ['Netto Mo', 'Netto S']]);
+    check('Einheitenzeile unter dem Kopf bleibt unberührt', w.detectHeaderRow([['t', 'U'], ['s', 'V'], ['0', '1'], ['1', '2'], ['2', '3'], ['3', '4'], ['4', '5']]), 0);
+    ev(`P.hdrRow = 2; rebuildData()`);
+    check('Kopfzeile von Hand: Zeile 2', ev(`D.cols.map(c => c.name)`), ['ROI', 'dünn', 'dünn (2)']);   // die beiden „ROI“-Spalten sind gleich
+    ev(`P.hdrRow = 0; rebuildData()`);
+    // Spalten beim Einladen umbenennen
+    w.pickNext = dlg => { dlg.querySelector('[data-r="Netto Mo"]').value = 'Mo'; dlg.querySelector('[data-r="Netto S"]').value = 'S'; };
+    await w.loadFile(csvFile('elnes2.csv', pre));
+    w.pickNext = null;
+    check('Umbenennen beim Öffnen (mit Kopfblock)', ev(`[D.cols.map(c => c.name), tidied.skip, $('#src').value.split('\\n')[0]]`), [['Energie (eV)', 'Mo', 'S'], 0, 'Energie (eV)\tMo\tS']);
+    w.pickNext = dlg => { dlg.querySelector('[data-r="U"]').value = 'Spannung'; };
+    await w.loadFiles([csvFile('p.csv', 'Zeit;U\n0;1'), csvFile('q.csv', 'Zeit;U\n0;2')], false);
+    w.pickNext = null;
+    check('Umbenennen beim Zusammenführen', ev(`D.cols.map(c => c.name)`), ['Zeit', 'Spannung', 'Datei']);
+    ev(`P.useHeader = false`);
+    w.pickNext = dlg => { dlg.querySelector('[data-r="Spalte 2"]').value = 'Wert'; };
+    await w.loadFile(csvFile('k.csv', '1;2\n3;4'));
+    w.pickNext = null;
+    check('Umbenennen ohne Kopfzeile: Kopfzeile wird angelegt', ev(`[P.useHeader, D.cols.map(c => c.name), D.n]`), [true, ['Spalte 1', 'Wert'], 2]);
     ev(`S={...DEF};P=freshP();seriesSig='';$('#src').value='';parseSrc();`);
     await w.loadFiles([csvFile('N0.csv', 'Energy loss (eV),"Netto S · ROI"\n63.9,\n64.1,1.5\n64.3,2.5'), csvFile('N50.csv', 'Energy loss (eV),"Netto Mo · ROI"\n63.0,\n63.2,7.5\n63.4,8.5')], false);
     ev('renderNow()');
