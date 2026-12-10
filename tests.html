@@ -391,6 +391,21 @@ document.getElementById('app').onload = async () => {
     check('Knöpfe für die Seite (senkrechte Linie)', ev(`[...$$('#insp [data-act^="lside"]')].map(b => b.textContent + (b.classList.contains('on') ? '*' : ''))`), ['◂ links*', 'rechts ▸']);
     ev(`$('#insp [data-act="lsideN"]').click();renderNow()`);
     check('Knopf „rechts“ setzt die Standardseite', [ev(`'lside' in P.ann[1]`), side('v1')], [false, 1]);
+    // Eigener Versatz waagerecht/senkrecht (pt), mit „Verhältnis sperren“
+    const labPos = id => ev(`(() => { const g = R.plot.annGeo.find(x => x.a.id === '${id}'); return [g.lab.xc, g.lab.yc]; })()`);
+    const p0 = labPos('v1');
+    const setIn = (a, v) => ev(`(() => { const i = $('#insp [data-a="${a}"]'); i.value = '${v}'; i.dispatchEvent(new Event('input')); renderNow(); })()`);
+    setIn('ldx', 4); setIn('ldy', 2);
+    check('Versatz: Werte gespeichert', [ev('P.ann[1].ldx'), ev('P.ann[1].ldy')], [4, 2]);
+    const p1 = labPos('v1');
+    check('Versatz: nach rechts und nach oben verschoben', [p1[0] > p0[0], p1[1] < p0[1], Math.abs((p1[0] - p0[0]) / (p0[1] - p1[1]) - 2) < 1e-6], [true, true, true]);
+    ev(`(() => { const c = $('#insp [data-a="llock"]'); c.checked = true; c.dispatchEvent(new Event('change')); })()`);
+    setIn('ldx', 8);
+    check('Verhältnis sperren: Y folgt im selben Verhältnis', [ev('P.ann[1].ldx'), ev('P.ann[1].ldy'), ev(`$('#insp [data-a="ldy"]').value`), ev('P.ann[1].llock')], [8, 4, '4', true]);
+    check('Python: Versatz in xytext', ev('pythonCode()').includes('xytext=(11, 4), textcoords="offset points", ha="left"'), true);
+    setIn('ldx', 0);
+    check('Versatz 0 / 0 entfernt die Werte', [ev(`'ldx' in P.ann[1]`), ev(`'ldy' in P.ann[1]`)], [false, false]);
+    check('Versatz im Projekt geprüft', ev(`sanitizeP({ann:[{type:'vline',p:[[1,2]],ldx:3,ldy:'x',llock:true},{type:'text',p:[[1,2]],ldx:3}]}).ann.map(a => [a.ldx ?? null, a.ldy ?? null, a.llock ?? null])`), [[3, null, true], [null, null, null]]);
     ev(`sel=null;buildInsp()`);
     check('Seite im Projekt geprüft', ev(`sanitizeP({ann:[{type:'vline',p:[[1,2]],lside:'o'},{type:'hline',p:[[1,2]],lside:'links'},{type:'text',p:[[1,2]],lside:'o'}]}).ann.map(a => a.lside ?? null)`), ['o', null, null]);
     ev(`P.ann=[];renderNow()`);

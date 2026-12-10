@@ -2887,7 +2887,9 @@ function lineLabel(a, c, R0, font, g) {
   const hz = a.type === 'hline', rot = a.lrot === 'v', L = tw(a.text, font), th = font.px * 1.2;
   const lp = clamp(a.lpos ?? (hz ? 1 : 0), 0, 1), ext = (hz ? !rot : rot) ? L : th, sd = a.lside === 'o' ? -1 : 1;
   const a0 = (hz ? R0.x0 : R0.y0) + g + ext / 2, a1 = Math.max(a0, (hz ? R0.x1 : R0.y1) - g - ext / 2), m = a0 + lp * (a1 - a0);
-  const xc = hz ? m : c + sd * (g + (rot ? th : L) / 2), yc = hz ? c - sd * (g + (rot ? L : th) / 2) : m;
+  // a.ldx / a.ldy: eigener Versatz in pt (nach rechts / nach oben); g entspricht 3 pt
+  const ox = (+a.ldx || 0) * g / 3, oy = -(+a.ldy || 0) * g / 3;
+  const xc = (hz ? m : c + sd * (g + (rot ? th : L) / 2)) + ox, yc = (hz ? c - sd * (g + (rot ? L : th) / 2) : m) + oy;
   const bw = rot ? th : L, bh = rot ? L : th;
   return { xc, yc, rot, hz, a0, a1, m, box: [xc - bw / 2, yc - bh / 2, bw, bh] };
 }
@@ -3904,7 +3906,8 @@ function annInsp(box) {
       <div class="row"><span>Textrichtung</span><span class="btns" style="margin:0"><button class="mini${rot ? '' : ' on'}" data-act="lrotH" title="Text waagerecht">A waagerecht</button><button class="mini${rot ? ' on' : ''}" data-act="lrotV" title="Text senkrecht, von unten nach oben lesbar">↥ senkrecht</button></span></div>
       <div class="row"><span>Seite der Linie</span><span class="btns" style="margin:0">${hz
         ? `<button class="mini${oth ? '' : ' on'}" data-act="lsideN" title="Text über der Linie">▴ oben</button><button class="mini${oth ? ' on' : ''}" data-act="lsideO" title="Text unter der Linie">▾ unten</button>`
-        : `<button class="mini${oth ? ' on' : ''}" data-act="lsideO" title="Text links der Linie">◂ links</button><button class="mini${oth ? '' : ' on'}" data-act="lsideN" title="Text rechts der Linie">rechts ▸</button>`}</span></div>`;
+        : `<button class="mini${oth ? ' on' : ''}" data-act="lsideO" title="Text links der Linie">◂ links</button><button class="mini${oth ? '' : ' on'}" data-act="lsideN" title="Text rechts der Linie">rechts ▸</button>`}</span></div>
+      <div class="row" title="Beschriftung zusätzlich verschieben, in pt: waagerecht (+ = nach rechts) und senkrecht (+ = nach oben). 0 / 0 = Standardlage neben der Linie."><span>Versatz → / ↑ (pt)</span><input type="number" data-a="ldx" step="0.5" value="${r2(+a.ldx || 0)}" style="width:60px"><input type="number" data-a="ldy" step="0.5" value="${r2(+a.ldy || 0)}" style="width:60px"><label title="Beide Werte im selben Verhältnis ändern (sind beide 0: gleich viel, also schräg)"><input type="checkbox" data-a="llock"${a.llock ? ' checked' : ''}> Verhältnis sperren</label></div>`;
   }
   h += `<div class="sub">Lage</div><div class="row"><span>Bezug</span><select data-a="ref" title="Daten: bleibt am Datenpunkt, auch wenn sich die Achsen ändern. Abbildung: feste Stelle im Bild">${opts({ data: 'Daten (Achsenwerte)', fig: 'Abbildung (feste Stelle)' }, a.ref)}</select></div>`;
   if (a.type === 'arrow') h += ptRow('Anfang X / Y', 0, 'xy') + ptRow('Ende X / Y', 1, 'xy') +
@@ -3934,6 +3937,18 @@ function annInsp(box) {
   box.querySelectorAll('[data-a]').forEach(inp => inp.addEventListener(evOf(inp), () => {
     if (inp.dataset.a === 'ref') { const px = a.p.map(q => g.toFig(a.ref, q)); a.ref = inp.value; a.p = px.map(q => g.fromFig(a.ref, q[0], q[1])); buildInsp(); }
     else if (inp.dataset.a === 'lpos' || inp.dataset.a === 'lposN') { const v = parseFloat(inp.value); if (!isFinite(v)) return; a.lpos = clamp(v, 0, 100) / 100; syncLabelInputs(a, inp); }
+    else if (inp.dataset.a === 'llock') { if (inp.checked) a.llock = true; else delete a.llock; return; }
+    else if (inp.dataset.a === 'ldx' || inp.dataset.a === 'ldy') {
+      const k = inp.dataset.a, o = k === 'ldx' ? 'ldy' : 'ldx', v = inp.value === '' ? 0 : parseFloat(inp.value);
+      if (!isFinite(v)) return;
+      const old = +a[k] || 0, oth = +a[o] || 0;
+      const set = (key, x) => { x = r2(x); if (x) a[key] = x; else delete a[key]; };
+      if (a.llock) {   // gesperrt: der andere Wert folgt im selben Verhältnis (ohne bisheriges Verhältnis 1:1)
+        set(o, old ? oth * v / old : oth ? oth : v);
+        const oi = box.querySelector(`[data-a="${o}"]`); if (oi) oi.value = r2(+a[o] || 0);
+      }
+      set(k, v);
+    }
     else { a.text = inp.value; updAnnStd(); }
     redraw();
   }));
@@ -5134,8 +5149,9 @@ function pyAnnots(L, cf) {
       if (a.text && a.text.trim()) {   // Lage entlang der Linie als Achsenanteil, 3 pt neben der Linie
         const lp = clamp(a.lpos ?? (hz ? 1 : 0), 0, 1), end = lp === 0 ? 0 : lp === 1 ? 2 : 1, rot = a.lrot === 'v' ? ', rotation=90' : '';
         const f = r4(0.01 + 0.98 * (hz ? lp : 1 - lp)), o = a.lside === 'o';   // andere Seite: links bzw. unter der Linie
-        out.push(hz ? `ax.annotate(${txt(a.text)}, xy=(${f}, ${val}), xycoords=ax.get_yaxis_transform(), xytext=(0, ${o ? -3 : 3}), textcoords="offset points", ha=${py(['left', 'center', 'right'][end])}, va=${o ? '"top"' : '"bottom"'}${rot}, ${font})`
-          : `ax.annotate(${txt(a.text)}, xy=(${val}, ${f}), xycoords=ax.get_xaxis_transform(), xytext=(${o ? -3 : 3}, 0), textcoords="offset points", ha=${o ? '"right"' : '"left"'}, va=${py(['top', 'center', 'bottom'][end])}${rot}, ${font})`);
+        const dx = r2(+a.ldx || 0), dy = r2(+a.ldy || 0);   // eigener Versatz in pt
+        out.push(hz ? `ax.annotate(${txt(a.text)}, xy=(${f}, ${val}), xycoords=ax.get_yaxis_transform(), xytext=(${pyNum(dx)}, ${pyNum(r2((o ? -3 : 3) + dy))}), textcoords="offset points", ha=${py(['left', 'center', 'right'][end])}, va=${o ? '"top"' : '"bottom"'}${rot}, ${font})`
+          : `ax.annotate(${txt(a.text)}, xy=(${val}, ${f}), xycoords=ax.get_xaxis_transform(), xytext=(${pyNum(r2((o ? -3 : 3) + dx))}, ${pyNum(dy)}), textcoords="offset points", ha=${o ? '"right"' : '"left"'}, va=${py(['top', 'center', 'bottom'][end])}${rot}, ${font})`);
       }
     }
   }
@@ -5172,6 +5188,8 @@ function sanitizeAnn(a) {
     if (typeof a.lpos === 'number' && isFinite(a.lpos)) out.lpos = clamp(a.lpos, 0, 1);
     if (a.lrot === 'v') out.lrot = 'v';
     if (a.lside === 'o') out.lside = 'o';
+    for (const k of ['ldx', 'ldy']) if (typeof a[k] === 'number' && isFinite(a[k]) && a[k]) out[k] = clamp(a[k], -1000, 1000);
+    if (a.llock === true) out.llock = true;
   }
   return out;
 }
