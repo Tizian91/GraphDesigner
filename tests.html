@@ -672,6 +672,20 @@ document.getElementById('app').onload = async () => {
     check('CSV: Werte normiert', ev(`plottedPoints().slice(0, 2)`), [['Reihe', 'Variable', 'x', 'Wert (bearbeitet)'], ['A', 'A', '2', String(2 / 3).replace('.', ',')]]);
     check('CSV: Trennzeichen und Anführungszeichen', ev(`toCSV([['a;b', 'c'], ['1,5', 'x"y']])`), '﻿"a;b";c\r\n1,5;"x""y"\r\n');
     check('CSV: wieder einlesbar', ev(`parseInput(toCSV(plottedRows()))[0].rows`), [['x', 'A', 'B', 'Notiz'], ['2', '2', '20', 'b'], ['3', '3', '30', 'c']]);
+    // Filter „ist eine von“ / „ist keine von“ (Liste mit Semikolon)
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='Probe;Wert\\nA;1\\nB;2\\nC;3\\nD;4\\n;5';tIdx=0;parseSrc();
+      Object.assign(P,{type:'bar',x:'Probe',ys:['Wert']});P.filters=[{col:'Probe',op:'in',val:'A; c'}];buildFilters();renderNow()`);
+    check('Filter „ist eine von“ (ohne Groß-/Kleinschreibung)', ev(`filteredRows()`), [0, 2]);
+    check('Filter: Liste der vorkommenden Werte ohne gewählte', ev(`[...$$('#filters .fltAdd option')].map(o => o.textContent)`), ['+ Wert…', 'B', 'D']);
+    ev(`const a = $('#filters .fltAdd'); a.value = 'D'; a.onchange()`);
+    check('Filter: Wert per Auswahl angehängt', [ev(`P.filters[0].val`), ev(`filteredRows()`)], ['A; c; D', [0, 2, 3]]);
+    ev(`P.filters[0].op='notin';P.filters[0].val='A; C'`);
+    check('Filter „ist keine von“ behält leere Zellen', ev(`filteredRows()`), [1, 3, 4]);
+    ev(`P.filters=[{col:'Wert',op:'in',val:'1; 3,0'}]`);
+    check('Filter „ist eine von“ bei Zahlen', ev(`filteredRows()`), [0, 2]);
+    ev(`P.filters=[{col:'Probe',op:'in',val:'A;B'}];$('#frFind').value='B';$('#frRepl').value='Bneu';$('#frCol').value='Probe';$('#frWhole').checked=true;$('#frCase').checked=true;replaceInData()`);
+    check('Filter-Liste folgt dem Ersetzen', [ev(`P.filters[0].val`), ev(`filteredRows()`)], ['A; Bneu', [0, 1]]);
+    check('Filter-Operator im Projekt geprüft', ev(`sanitizeP({filters:[{col:'a',op:'in',val:'x;y'},{col:'b',op:'quatsch',val:'1'}]}).filters.map(f => f.op)`), ['in', '=']);
     ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));

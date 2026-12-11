@@ -95,9 +95,10 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
 #preview th select{display:block;margin-top:2px;font-size:11px;padding:1px 2px;font-weight:400}
 #preview td.num{text-align:right}
 #preview td.na{color:var(--muted)}
-.flt{display:flex;gap:4px;align-items:center;margin:4px 0}
+.flt{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0}
 .flt select{max-width:120px}
-.flt input{width:80px}
+.flt input{width:80px;flex:1;min-width:70px}
+.flt .fltAdd{max-width:110px}
 .grid{display:grid;gap:4px 6px;align-items:center;margin:6px 0}
 .grid .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grid input[type=number]{width:52px}
@@ -1300,22 +1301,31 @@ function cellLabel(col, r) {
   return col.type === 'num' ? fmtNum(v, -1) : col.type === 'date' ? dateDefault(v) : String(v);
 }
 
+// Gleich wie „=“: Zahl/Datum über den Wert, Text ohne Groß-/Kleinschreibung (Zahlen im Text natürlich sortiert)
+const filterCmp = (c, r, s, v) => v != null && c.type !== 'cat' ? c.val[r] - v : String(c.raw[r]).localeCompare(s, 'de', { numeric: true, sensitivity: 'base' });
 function testFilter(f, r) {
   const x = f.c.val[r];
   if (f.op === 'empty') return x == null;
   if (f.op === 'notempty') return x != null;
+  if (f.op === 'in' || f.op === 'notin') {
+    const hit = x != null && f.list.some(it => filterCmp(f.c, r, it.s, it.v) === 0);
+    return f.op === 'in' ? hit : !hit;   // „ist keine von“ behält auch leere Zellen
+  }
   if (x == null) return false;
   if (f.op === 'has') return String(f.c.raw[r]).toLowerCase().includes(f.s.toLowerCase());
-  const d = f.v != null && f.c.type !== 'cat' ? x - f.v : String(f.c.raw[r]).localeCompare(f.s, 'de', { numeric: true, sensitivity: 'base' });
+  const d = filterCmp(f.c, r, f.s, f.v);
   return { '=': d === 0, '!=': d !== 0, '<': d < 0, '<=': d <= 0, '>': d > 0, '>=': d >= 0 }[f.op];
 }
+// Liste für „ist eine von“: Einträge durch Semikolon (oder |) getrennt; Komma nicht, wegen deutscher Zahlen
+const filterList = val => String(val ?? '').split(/[;|\n]/).map(s => s.trim()).filter(Boolean);
 function filteredRows() {
   const fs = P.filters.map(f => {
     const c = colByName(f.col);
-    if (!c || (f.val === '' && f.op !== 'empty' && f.op !== 'notempty')) return null;
+    if (!c || (String(f.val).trim() === '' && f.op !== 'empty' && f.op !== 'notempty')) return null;
     const s = String(f.val).trim();
-    const v = c.type === 'num' ? (parseNum(s, c.dec) ?? parseNum(s, '.')) : c.type === 'date' ? parseDate(s, 'dm') : null;
-    return { c, op: f.op, s, v };
+    const num = s => c.type === 'num' ? (parseNum(s, c.dec) ?? parseNum(s, '.') ?? parseNum(s, ',')) : c.type === 'date' ? parseDate(s, 'dm') : null;
+    const list = f.op === 'in' || f.op === 'notin' ? filterList(f.val).map(s => ({ s, v: num(s) })) : null;
+    return { c, op: f.op, s, v: num(s), list };
   }).filter(Boolean);
   const rows = [];
   for (let r = 0; r < D.n; r++) if (fs.every(f => testFilter(f, r))) rows.push(r);
@@ -3244,19 +3254,35 @@ function buildDataPanel() {
   $('#dataInfo').textContent = info.join(' · ');
   buildFilters();
 }
-const OPS = [['=', '='], ['!=', '≠'], ['<', '<'], ['<=', '≤'], ['>', '>'], ['>=', '≥'], ['has', 'enthält'], ['empty', 'ist leer'], ['notempty', 'nicht leer']];
+const OPS = [['=', '='], ['!=', '≠'], ['in', 'ist eine von'], ['notin', 'ist keine von'], ['<', '<'], ['<=', '≤'], ['>', '>'], ['>=', '≥'], ['has', 'enthält'], ['empty', 'ist leer'], ['notempty', 'nicht leer']];
+// Vorkommende Werte einer Spalte (Text wie in der Tabelle, Reihenfolge des ersten Auftretens), höchstens max
+function colValues(c, max = 300) {
+  const seen = new Set();
+  for (let r = 0; r < D.n && seen.size < max; r++) { const s = cellLabel(c, r); if (s != null && s !== '') seen.add(s); }
+  return [...seen];
+}
 function buildFilters() {
   const box = $('#filters'); box.innerHTML = '';
   P.filters.forEach((f, i) => {
     const d = document.createElement('div'); d.className = 'flt';
+    const multi = f.op === 'in' || f.op === 'notin', c = colByName(f.col);
     d.innerHTML = `<select>${D.cols.map(c => `<option${c.name === f.col ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` +
       `<select>${OPS.map(([v, l]) => `<option value="${v}"${v === f.op ? ' selected' : ''}>${l}</option>`).join('')}</select>` +
-      `<input value="${esc(f.val)}" placeholder="Wert"><button title="Filter entfernen">✕</button>`;
+      `<input value="${esc(f.val)}" placeholder="${multi ? 'Wert 1; Wert 2; …' : 'Wert'}"${multi ? ' title="Mehrere Werte mit Semikolon trennen, z. B. „Probe A; Probe B“. Rechts lassen sich vorkommende Werte anhängen."' : ''}><button title="Filter entfernen">✕</button>`;
     const [cs, os, inp, del] = d.children;
-    cs.onchange = () => { f.col = cs.value; render(); };
-    os.onchange = () => { f.op = os.value; render(); };
+    cs.onchange = () => { f.col = cs.value; buildFilters(); render(); };
+    os.onchange = () => { f.op = os.value; buildFilters(); render(); };
     inp.oninput = () => { f.val = inp.value; render(); };
     del.onclick = () => { P.filters.splice(i, 1); buildFilters(); render(); };
+    if (multi && c) {
+      // Vorkommende Werte zum Anhängen (schon gewählte nicht noch einmal)
+      const add = document.createElement('select');
+      add.className = 'fltAdd'; add.title = 'Einen vorkommenden Wert an die Liste anhängen';
+      const have = new Set(filterList(f.val).map(s => s.toLowerCase()));
+      add.innerHTML = '<option value="">+ Wert…</option>' + colValues(c).filter(v => !have.has(v.toLowerCase())).map(v => `<option>${esc(v)}</option>`).join('');
+      add.onchange = () => { if (!add.value) return; f.val = [...filterList(f.val), add.value].join('; '); buildFilters(); render(); };
+      d.insertBefore(add, del);
+    }
     box.appendChild(d);
   });
 }
@@ -3294,7 +3320,10 @@ function renameLevelRefs(from, to) {
   P.series = Object.fromEntries(Object.entries(P.series).map(([k, v]) => [swap(k), v]));
   for (const d of Object.keys(P.levels)) if (P.levels[d] && from in P.levels[d]) { P.levels[d][to] = P.levels[d][from]; delete P.levels[d][from]; }
   for (const d of Object.keys(P.order)) if (Array.isArray(P.order[d])) P.order[d] = P.order[d].map(v => v === from ? to : v);
-  for (const f of P.filters) if (String(f.val).trim() === from) f.val = to;
+  for (const f of P.filters) {
+    if (f.op === 'in' || f.op === 'notin') f.val = filterList(f.val).map(s => s === from ? to : s).join('; ');
+    else if (String(f.val).trim() === from) f.val = to;
+  }
 }
 function replaceInData(o = frOpts()) {
   const m = frMatcher(o.find, o.whole, o.cs);
