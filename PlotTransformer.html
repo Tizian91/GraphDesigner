@@ -183,6 +183,13 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     <div class="row" id="rowFileCols" hidden title="Zusammengeführte Dateien, in denen jede Datei eigene Messwert-Spalten hat (z. B. nach der Probe benannt). Zusammenlegen: eine Spalte „Wert“, die Spalte „Datei“ trennt die Reihen, die Legende zeigt die Dateinamen. Getrennt lassen: jede Spalte ist eine Reihe, die Legende zeigt die Spaltennamen. Das Eingabefeld behält immer die getrennten Spalten"><span>Messwert-Spalten der Dateien</span><select data-p="fileCols"><option value="merge">zu „Wert“ zusammenlegen</option><option value="separate">getrennt lassen</option></select></div>
     <div id="dataInfo" class="hint"></div>
     <div id="preview"></div>
+    <div class="sub" title="Text in den Datenzellen ersetzen, z. B. Kategorien oder Probennamen umbenennen. Die Spaltennamen bleiben unverändert. Danach steht die Tabelle bereinigt (Tabulator-getrennt) im Eingabefeld.">Suchen und Ersetzen</div>
+    <div class="row"><span>Suchen</span><input id="frFind" style="width:150px"></div>
+    <div class="row"><span>Ersetzen durch</span><input id="frRepl" style="width:150px"></div>
+    <div class="row"><span>in Spalte</span><select id="frCol" style="max-width:60%"></select></div>
+    <div class="row"><label title="Nur Zellen ersetzen, die genau so lauten (ohne Leerzeichen am Rand). Ohne Haken wird der Text auch innerhalb einer Zelle ersetzt, z. B. „P5“ in „82 NS 50 SCCM P5“."><input type="checkbox" id="frWhole" checked> nur ganze Zelle</label>
+      <label><input type="checkbox" id="frCase" checked> Groß-/Kleinschreibung beachten</label></div>
+    <div class="btns"><button id="btnFrRun">Alle ersetzen</button><span class="hint" id="frInfo" style="margin:0;align-self:center"></span></div>
     <div class="sub">Zeilen filtern</div>
     <div id="filters"></div>
     <div class="btns"><button id="btnAddFilter">+ Filter</button></div>
@@ -465,6 +472,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     <div class="row"><span>Dateiname</span><input class="wide" data-k="fileName"></div>
     <div class="row" id="rowAskSave" title="Beim Speichern ein Fenster öffnen, in dem Ordner und Dateiname gewählt werden. Ohne Haken landet die Datei direkt im Download-Ordner des Browsers."><label><input type="checkbox" id="askSave" checked> Speicherort beim Speichern abfragen</label></div>
     <div class="btns"><button id="btnPng" class="primary">PNG speichern</button><button id="btnCopy">Bild kopieren</button><button id="btnWord">Für Word kopieren</button><button id="btnSvg">SVG speichern</button><button id="btnPdf">PDF (Drucken)</button></div>
+    <div class="btns"><button id="btnCsvRows" title="Nur die Zeilen der Tabelle, die gerade geplottet werden: nach allen Filtern, ohne ausgeblendete Reihen, mit allen Spalten. Lässt sich später wieder öffnen oder mit „+ Anhängen…“ mit einem zweiten Export zusammenführen">CSV: geplottete Zeilen</button><button id="btnCsvPts" title="Die Punkte so, wie sie gezeichnet werden: gemittelt, mit abgezogenem Untergrund und normiert (ohne Versatz), je Reihe mit ihrem Namen aus der Legende">CSV: Werte wie gezeichnet</button></div>
     <div class="btns"><button id="btnPyCopy">Python-Code kopieren</button><button id="btnPySave">.py speichern</button></div>
     <details id="pyPrevBox" style="border:0;padding:0">
       <summary style="font-weight:400">Code-Vorschau</summary>
@@ -494,7 +502,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     <span class="sep"></span>
     <label title="Werte beim Überfahren mit der Maus zeigen"><input type="checkbox" id="tips" checked> Werte zeigen</label>
     <span class="sep"></span>
-    <button id="tPng">PNG</button><button id="tSvg">SVG</button><button id="tPdf">PDF</button>
+    <button id="tPng">PNG</button><button id="tSvg">SVG</button><button id="tPdf">PDF</button><button id="tCsv" title="Die geplotteten Datenzeilen (nach Filtern, ohne ausgeblendete Reihen) als CSV speichern">CSV</button>
   </div>
   <div id="view"><div id="wrap"></div></div>
   <div id="status"></div>
@@ -1455,7 +1463,8 @@ function pipeline() {
       const has = new Set(g.recs.filter(rc => rc.y != null).map(rc => srcC.val[rc.r]));
       if (has.size) g.recs = g.recs.filter(rc => rc.y != null || has.has(srcC.val[rc.r]));
     }
-    const s = { key: g.key, lv: g.lv, parts: g.parts, label: [...new Set(g.parts)].join(', ') || g.key, pts: [] };
+    // recs: Datensätze der Reihe (Zeile r, Y-Spalte v), z. B. für den CSV-Export der geplotteten Zeilen
+    const s = { key: g.key, lv: g.lv, parts: g.parts, label: [...new Set(g.parts)].join(', ') || g.key, pts: [], recs: g.recs };
     if (t === 'hist') { s.vals = g.recs.map(rc => rc.y).filter(v => v != null); }
     else if (t === 'box' || t === 'violin') {
       const by = new Map();
@@ -3164,6 +3173,7 @@ function rebuildData() {
   if (fileMerge && P.fileCols !== 'separate') D = buildData(fileMerge.rows, true);
   fixSelection();
   buildDataPanel();
+  fillFrCols();
   buildColumnSelects();
   syncUI();
 }
@@ -3250,6 +3260,67 @@ function buildFilters() {
     box.appendChild(d);
   });
 }
+/* ---------- Suchen und Ersetzen in den Datenzellen ---------- */
+// Arbeitet auf der eingelesenen Tabelle (nach Kopfblock, mehrzeiliger Kopfzeile und doppelten Spalten, vor der langen Form);
+// Spaltennamen bleiben. Ganze Zelle: Zelle (ohne Rand-Leerzeichen) gleich dem Suchtext; sonst jedes Vorkommen in der Zelle.
+function frMatcher(find, whole, cs) {
+  if (!find) return null;
+  const low = s => cs ? s : s.toLowerCase(), f = low(find.trim());
+  if (whole) return { test: s => low(String(s).trim()) === f, rep: (s, r) => r };
+  const re = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), cs ? 'g' : 'gi');
+  return { test: s => { re.lastIndex = 0; return re.test(String(s)); }, rep: (s, r) => String(s).replace(re, () => r) };
+}
+const frOpts = () => ({ find: $('#frFind').value, repl: $('#frRepl').value, col: $('#frCol').value, whole: $('#frWhole').checked, cs: $('#frCase').checked });
+function frCount(o = frOpts()) {
+  const m = frMatcher(o.find, o.whole, o.cs);
+  if (!m) return 0;
+  let n = 0;
+  for (const c of D0.cols) if (!o.col || c.name === o.col) for (const s of c.raw) if (m.test(s)) n++;
+  return n;
+}
+function updateFrInfo() {
+  const o = frOpts();
+  $('#frInfo').textContent = o.find ? `${frCount(o)} Treffer` : '';
+}
+function fillFrCols() {
+  const sel = $('#frCol'), cur = sel.value;
+  sel.innerHTML = '<option value="">alle Spalten</option>' + D0.cols.map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`).join('');
+  sel.value = D0.cols.some(c => c.name === cur) ? cur : '';
+  updateFrInfo();
+}
+// Bei ganzen Zellen: Einstellungen, die an der alten Kategorie hängen (Farbe, Name, Reihenfolge, Filter), mitnehmen
+function renameLevelRefs(from, to) {
+  const swap = k => k.split(' | ').map(p => p === from ? to : p).join(' | ');
+  P.series = Object.fromEntries(Object.entries(P.series).map(([k, v]) => [swap(k), v]));
+  for (const d of Object.keys(P.levels)) if (P.levels[d] && from in P.levels[d]) { P.levels[d][to] = P.levels[d][from]; delete P.levels[d][from]; }
+  for (const d of Object.keys(P.order)) if (Array.isArray(P.order[d])) P.order[d] = P.order[d].map(v => v === from ? to : v);
+  for (const f of P.filters) if (String(f.val).trim() === from) f.val = to;
+}
+function replaceInData(o = frOpts()) {
+  const m = frMatcher(o.find, o.whole, o.cs);
+  if (!m) { toast('Bitte einen Suchtext eingeben'); return 0; }
+  if (tables.length > 1) { toast('Das Eingabefeld enthält mehrere Tabellen – Suchen und Ersetzen geht nur bei einer Tabelle'); return 0; }
+  const n = frCount(o);
+  if (!n) { toast(`„${o.find}“ nicht gefunden`); return 0; }
+  const cols = D0.cols, use = c => !o.col || c.name === o.col;
+  const out = [...Array(D0.n).keys()].map(r => cols.map(c => use(c) && m.test(c.raw[r]) ? m.rep(c.raw[r], o.repl) : c.raw[r]));
+  if (P.useHeader) out.unshift(cols.map(c => c.name));
+  const before = { src: $('#src').value, tIdx, hdrRow: P.hdrRow, hdrRows: P.hdrRows, P: JSON.stringify({ series: P.series, levels: P.levels, order: P.order, filters: P.filters }) };
+  if (o.whole && o.cs) renameLevelRefs(o.find.trim(), o.repl);
+  $('#src').value = toTSV(out); P.hdrRow = 0; P.hdrRows = 1;   // geschrieben wird die bereinigte Tabelle, Kopfzeile oben
+  wb = null; $('#sheetSel').hidden = true; tIdx = 0; seriesSig = '';
+  parseSrc(); render();
+  toast(`${n} Zelle${n === 1 ? '' : 'n'} ersetzt: „${o.find}“ → „${o.repl}“`, {
+    label: 'Rückgängig', fn: () => {
+      $('#src').value = before.src; tIdx = before.tIdx; P.hdrRow = before.hdrRow; P.hdrRows = before.hdrRows;
+      Object.assign(P, JSON.parse(before.P)); syncUI(); seriesSig = ''; parseSrc(); render(); toast('Ersetzen rückgängig gemacht');
+    } });
+  return n;
+}
+['#frFind', '#frCol', '#frWhole', '#frCase'].forEach(s => $(s).addEventListener(s === '#frFind' ? 'input' : 'change', updateFrInfo));
+$('#btnFrRun').onclick = () => replaceInData();
+$('#frFind').addEventListener('keydown', e => { if (e.key === 'Enter') replaceInData(); });
+$('#frRepl').addEventListener('keydown', e => { if (e.key === 'Enter') replaceInData(); });
 $('#btnAddFilter').onclick = () => { if (!D.cols.length) return; P.filters.push({ col: D.cols[0].name, op: '=', val: '' }); buildFilters(); };
 
 // Spaltenauswahl für X, Y, hue/style/size
@@ -4847,6 +4918,7 @@ const SAVE_TYPES = {
   svg: { description: 'SVG-Grafik', accept: { 'image/svg+xml': ['.svg'] } },
   py: { description: 'Python-Skript', accept: { 'text/x-python': ['.py'] } },
   json: { description: 'JSON-Datei', accept: { 'application/json': ['.json'] } },
+  csv: { description: 'CSV-Datei', accept: { 'text/csv': ['.csv'] } },
 };
 async function saveFile(data, name, kind = 'export') {
   const get = () => typeof data === 'function' ? data() : data;
@@ -4882,6 +4954,55 @@ async function copyForWord() {
   } catch (err) { console.error(err); toast('Kopieren nicht möglich – bitte „PNG speichern“ oder „SVG speichern“ verwenden'); }
 }
 async function saveSvg() { try { await saveFile(() => new Blob([svgFile()], { type: 'image/svg+xml' }), safeName() + '.svg'); } catch (err) { console.error(err); toast('SVG konnte nicht gespeichert werden'); } }
+/* ---------- CSV-Export der geplotteten Daten ---------- */
+// Semikolon als Trennzeichen (Excel mit deutscher Einstellung), BOM für Umlaute; die App liest die Datei wieder ein.
+const csvCell = v => { const s = String(v ?? ''); return /[;"\r\n]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const toCSV = rows => '﻿' + rows.map(r => r.map(csvCell).join(';')).join('\r\n') + '\r\n';
+const csvNum = v => v == null || !isFinite(v) ? '' : String(+v).replace('.', ',');
+// Zeilen der Tabelle, die in sichtbaren Reihen landen (nach Filtern), mit allen Spalten wie eingegeben;
+// Y-Spalten, deren Reihen alle ausgeblendet sind, fallen weg. null, wenn nichts geplottet ist.
+function plottedRows(res = R && R.res) {
+  if (!res) return null;
+  const vis = res.series.filter(s => !s.hidden && s.recs);
+  const rows = new Set(), ysUsed = new Set();
+  for (const s of vis) for (const rc of s.recs) { rows.add(rc.r); if (rc.v) ysUsed.add(rc.v); }
+  if (!rows.size) return null;
+  const drop = new Set(res.sp.ys.filter(y => !ysUsed.has(y)));
+  const cols = D.cols.filter(c => !drop.has(c.name));
+  return [cols.map(c => c.name), ...[...rows].sort((a, b) => a - b).map(r => cols.map(c => c.raw[r]))];
+}
+// Werte so, wie sie gezeichnet werden (gemittelt, Untergrund abgezogen, normiert; ohne Versatz): je Punkt eine Zeile
+// mit Reihe (Name wie in der Legende), Gruppen, X, Y und – falls vorhanden – den Fehlergrenzen. null bei Box/Violin.
+function plottedPoints(res = R && R.res) {
+  if (!res) return null;
+  const sp = res.sp, t = sp.t;
+  if (t === 'box' || t === 'violin') return null;
+  const vis = res.series.filter(s => !s.hidden && s.pts && s.pts.length);
+  if (!vis.length) return null;
+  const dims = Object.values(res.dims).filter(d => d.split);
+  const dn = d => d.name === VAR ? 'Variable' : plainRich(d.label || d.name);
+  const normed = vis.some(s => s.norm != null || s.bg || s.refSub);
+  const xName = t === 'hist' ? plainRich(sp.ys[0] || 'Wert') + ' (Klassenmitte)' : sp.x === VAR ? 'Variable' : plainRich(sp.x || 'x');
+  const yName = t === 'hist' ? 'Häufigkeit' : sp.countMode ? (P.bar.stat === 'percent' ? 'Prozent' : 'Anzahl')
+    : (sp.multi ? 'Wert' : plainRich(sp.ys[0] || 'Wert')) + (normed ? ' (bearbeitet)' : '');
+  const err = vis.some(s => s.pts.some(p => p.lo != null || p.hi != null));
+  const head = ['Reihe', ...dims.map(dn), xName, yName, ...(err ? ['untere Grenze', 'obere Grenze'] : [])];
+  const date = sp.xc && sp.xc.type === 'date';
+  const xv = p => sp.xCat ? (p.xl ?? res.cats[p.x] ?? '') : date ? (p.x == null ? '' : new Date(p.x).toISOString().replace('T', ' ').replace(/\.000Z$|Z$/, '')) : csvNum(p.x);
+  const out = [head];
+  for (const s of vis) for (const p of s.pts) out.push([plainRich(s.legend || s.label), ...dims.map(d => s.lv[d.dim] ?? ''), xv(p), csvNum(p.y), ...(err ? [csvNum(p.lo), csvNum(p.hi)] : [])]);
+  return out;
+}
+async function saveCsv(mode) {
+  const rows = mode === 'pts' ? plottedPoints() : plottedRows();
+  if (!rows) { toast(mode === 'pts' && R && ['box', 'violin'].includes(R.res.sp.t) ? 'Bei Box- und Violin-Plots bitte „CSV: geplottete Zeilen“ verwenden' : 'Keine geplotteten Daten'); return; }
+  try {
+    const ok = await saveFile(new Blob([toCSV(rows)], { type: 'text/csv;charset=utf-8' }), safeName() + (mode === 'pts' ? '_werte.csv' : '_daten.csv'), 'csv');
+    if (ok && !$('#askSave').checked) toast(`${rows.length - 1} Zeilen als CSV gespeichert`);
+  } catch (err) { console.error(err); toast('CSV konnte nicht gespeichert werden'); }
+}
+$('#btnCsvRows').onclick = $('#tCsv').onclick = () => saveCsv('rows');
+$('#btnCsvPts').onclick = () => saveCsv('pts');
 function printPdf() {
   const pl = exportPlot();
   const wmm = f2(pl.W * 25.4 / 96), hmm = f2(pl.H * 25.4 / 96);

@@ -649,6 +649,29 @@ document.getElementById('app').onload = async () => {
     ev(`Object.assign(P.norm,{mlo:'7',mhi:'9'});renderNow()`);
     check('Min–Max getrennt: kein Wert im Minimum-Bereich → Hinweis', ev(`R.res.notes.includes('nicht normiert (kein Wert für das Minimum zwischen X = 7 und 9): y')`), true);
     check('Min–Max getrennt: Zeile nur bei Min–Max sichtbar', [ev(`$('#rowNormMin').hidden`), ev(`P.norm.mode='max', updateVisibility(), $('#rowNormMin').hidden`)], [false, true]);
+    // Suchen und Ersetzen in den Daten
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='Probe;Wert\\nA1;1\\nA2;2\\nA1;3';tIdx=0;parseSrc();
+      Object.assign(P,{type:'bar',x:'Probe',ys:['Wert']});P.filters=[{col:'Probe',op:'=',val:'A1'}];renderNow()`);
+    ev(`$('#frFind').value='A1';$('#frRepl').value='Probe neu';$('#frCol').value='Probe';$('#frWhole').checked=true;$('#frCase').checked=true;updateFrInfo()`);
+    check('Ersetzen: Treffer angezeigt', ev(`$('#frInfo').textContent`), '2 Treffer');
+    check('Ersetzen: ganze Zellen', ev(`[replaceInData(), D.cols[0].raw, $('#src').value.split('\\n')[0]]`), [2, ['Probe neu', 'A2', 'Probe neu'], 'Probe\tWert']);
+    check('Ersetzen: Filter und Kategorien folgen', ev(`renderNow(), [P.filters[0].val, R.res.nRows, R.res.cats]`), ['Probe neu', 2, ['Probe neu']]);
+    ev(`$('#frFind').value='2';$('#frRepl').value='5';$('#frCol').value='';$('#frWhole').checked=false;updateFrInfo()`);
+    check('Ersetzen: auch innerhalb von Zellen, in allen Spalten', ev(`[replaceInData(), D.cols.map(c => c.raw)]`), [2, [['Probe neu', 'A5', 'Probe neu'], ['1', '5', '3']]]);
+    ev(`document.querySelector('#toast button').click()`);
+    check('Ersetzen: rückgängig', ev(`D.cols.map(c => c.raw)`), [['Probe neu', 'A2', 'Probe neu'], ['1', '2', '3']]);
+    ev(`$('#frFind').value='a2';$('#frCase').checked=false;$('#frWhole').checked=true;updateFrInfo()`);
+    check('Ersetzen: ohne Groß-/Kleinschreibung', ev(`$('#frInfo').textContent`), '1 Treffer');
+    check('Ersetzen: nichts gefunden', ev(`$('#frFind').value='xyz', replaceInData()`), 0);
+    // CSV-Export: nur geplottete Zeilen (Filter, ausgeblendete Reihen) bzw. Werte wie gezeichnet
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='x;A;B;Notiz\\n1;1;10;a\\n2;2;20;b\\n3;3;30;c';tIdx=0;parseSrc();
+      Object.assign(P,{type:'line',x:'x',ys:['A','B']});P.filters=[{col:'x',op:'>=',val:'2'}];P.series={B:{hidden:true}};renderNow()`);
+    check('CSV: geplottete Zeilen ohne ausgeblendete Y-Spalte', ev(`plottedRows()`), [['x', 'A', 'Notiz'], ['2', '2', 'b'], ['3', '3', 'c']]);
+    check('CSV: Werte wie gezeichnet', ev(`plottedPoints()`), [['Reihe', 'Variable', 'x', 'Wert'], ['A', 'A', '2', '2'], ['A', 'A', '3', '3']]);
+    ev(`P.series={};Object.assign(P.norm,{mode:'max',to:1});renderNow()`);
+    check('CSV: Werte normiert', ev(`plottedPoints().slice(0, 2)`), [['Reihe', 'Variable', 'x', 'Wert (bearbeitet)'], ['A', 'A', '2', String(2 / 3).replace('.', ',')]]);
+    check('CSV: Trennzeichen und Anführungszeichen', ev(`toCSV([['a;b', 'c'], ['1,5', 'x"y']])`), '﻿"a;b";c\r\n1,5;"x""y"\r\n');
+    check('CSV: wieder einlesbar', ev(`parseInput(toCSV(plottedRows()))[0].rows`), [['x', 'A', 'B', 'Notiz'], ['2', '2', '20', 'b'], ['3', '3', '30', 'c']]);
     ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));
