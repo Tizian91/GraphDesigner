@@ -208,6 +208,21 @@ document.getElementById('app').onload = async () => {
     ev(`P.hdrRow = 2; rebuildData()`);
     check('Kopfzeile von Hand: Zeile 2', ev(`D.cols.map(c => c.name)`), ['ROI', 'dünn', 'dünn (2)']);   // die beiden „ROI“-Spalten sind gleich
     ev(`P.hdrRow = 0; rebuildData()`);
+    // Kopfzeile aus zwei Zeilen (pandas mit MultiIndex, Indexname in eigener Zeile; führender Tabulator beim Kopieren verloren)
+    const multi = "MODULUS GPa\tMODULUS GPa\tH/E*\tH/E*\n\tmean\tstd\tmean\tstd\n('Sample', '')\t\t\t\t\n82 NS 50 SCCM P5\t73.41\t4.876\t0.06053\t0.002561\n83 NS 0 SCCM P5\t80.2\t3.1\t0.058\t0.0021";
+    ev(`S={...DEF};P=freshP();seriesSig='';$('#src').value=${JSON.stringify(multi)};tIdx=0;parseSrc()`);
+    check('Eine Kopfzeile: Indexzeile wird zur Datenzeile', ev(`D.n`), 4);
+    ev(`P.hdrRows = 2; rebuildData()`);
+    check('Kopfzeile aus 2 Zeilen verbunden', ev(`[D.cols.map(c => c.name), D.n, D.cols.map(c => c.type)]`),
+      [['Sample', 'MODULUS GPa mean', 'MODULUS GPa std', 'H/E* mean', 'H/E* std'], 2, ['cat', 'num', 'num', 'num', 'num']]);
+    check('Kopfzeile aus 2 Zeilen: Werte und Hinweis', [ev(`D.cols[1].val`), ev(`$('#dataInfo').textContent.includes('Kopfzeile aus 2 Zeilen zu Spaltennamen verbunden')`)], [[73.41, 80.2], true]);
+    ev(`$('#src').value='\\t'+${JSON.stringify(multi)};parseSrc()`);
+    check('Kopfzeile aus 2 Zeilen: mit führendem Tabulator gleich', ev(`D.cols.map(c => c.name)`), ['Sample', 'MODULUS GPa mean', 'MODULUS GPa std', 'H/E* mean', 'H/E* std']);
+    ev(`$('#src').value='x\\tA\\t\\tB\\t\\n\\tmean\\tstd\\tmean\\tstd\\n1\\t2\\t3\\t4\\t5\\n2\\t3\\t4\\t5\\t6';parseSrc()`);
+    check('Kopfzeile aus 2 Zeilen: verbundene Zellen (Excel) übernehmen den Eintrag links', ev(`D.cols.map(c => c.name)`), ['x', 'A mean', 'A std', 'B mean', 'B std']);
+    check('Tupel als Spaltenname', [w.untuple("('Sample', '')"), w.untuple("('a', 'b')"), w.untuple('(kein Tupel)'), w.untuple('Text')], ['Sample', 'a b', '(kein Tupel)', 'Text']);
+    check('Anzahl der Kopfzeilen im Projekt', ev(`[sanitizeP({hdrRows:3}).hdrRows, sanitizeP({hdrRows:'x'}).hdrRows]`), [3, 1]);
+    ev(`P.hdrRows = 1; rebuildData()`);
     // Spalten beim Einladen umbenennen
     w.pickNext = dlg => { dlg.querySelector('[data-r="Netto Mo"]').value = 'Mo'; dlg.querySelector('[data-r="Netto S"]').value = 'S'; };
     await w.loadFile(csvFile('elnes2.csv', pre));

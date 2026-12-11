@@ -178,6 +178,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     </div>
     <div class="row"><label><input type="checkbox" data-p="useHeader"> Erste Zeile ist Kopfzeile</label></div>
     <div class="row" title="Steht vor der Tabelle ein Kopfblock (z. B. Metadaten eines Messprogramms), wird er übersprungen. 0 = automatisch erkennen, sonst die Nummer der Zeile mit den Spaltennamen"><span>Kopfzeile in Zeile (0 = automatisch)</span><input type="number" min="0" step="1" data-p="hdrRow" style="width:60px"></div>
+    <div class="row" title="Besteht die Kopfzeile aus mehreren Zeilen (z. B. „MODULUS GPa“ über „mean“ und „std“, wie bei pandas mit MultiIndex), werden sie je Spalte zu einem Namen verbunden: „MODULUS GPa mean“. Leere Zellen oben (verbundene Zellen aus Excel) übernehmen den Eintrag links davon."><span>Kopfzeile hat Zeilen</span><input type="number" min="1" max="10" step="1" data-p="hdrRows" style="width:60px"></div>
     <div class="row" title="Lange Form: Eine Spalte nennt, was der Wert ist (z. B. Mean, Upper, Lower). Ihre Werte werden zu eigenen Spalten."><span>Kennungsspalte (lange Form)</span><select data-p="roleCol" id="roleSel"></select></div>
     <div class="row" id="rowFileCols" hidden title="Zusammengeführte Dateien, in denen jede Datei eigene Messwert-Spalten hat (z. B. nach der Probe benannt). Zusammenlegen: eine Spalte „Wert“, die Spalte „Datei“ trennt die Reihen, die Legende zeigt die Dateinamen. Getrennt lassen: jede Spalte ist eine Reihe, die Legende zeigt die Spaltennamen. Das Eingabefeld behält immer die getrennten Spalten"><span>Messwert-Spalten der Dateien</span><select data-p="fileCols"><option value="merge">zu „Wert“ zusammenlegen</option><option value="separate">getrennt lassen</option></select></div>
     <div id="dataInfo" class="hint"></div>
@@ -651,7 +652,7 @@ const STYLES = {
 const SIZES = [['Einspaltig 8,5 cm', 8.5, 6], ['Zweispaltig 17 cm', 17, 10], ['Folie 16:9', 25.4, 14.29], ['A4 quer', 27.7, 19]];
 
 const freshP = () => ({
-  type: 'line', x: '', ys: [], hue: '', style: '', size: '', hueBins: 0, useHeader: true, hdrRow: 0,
+  type: 'line', x: '', ys: [], hue: '', style: '', size: '', hueBins: 0, useHeader: true, hdrRow: 0, hdrRows: 1,
   agg: 'mean', err: 'none', errStyle: 'band', sortX: true, connectGaps: false, trend: false, trendEq: true,
   // Trendlinie: Modell (TREND_TYPES), Grad beim Polynom, Anpassung zwischen trendLo und trendHi (leer = offen), gezeichnet über TREND_DRAW
   trendType: 'lin', trendDeg: 2, trendLo: '', trendHi: '', trendDraw: 'fit',
@@ -957,17 +958,55 @@ function detectHeaderRow(rows) {
 // Ergebnis: { rows (ab der Kopfzeile, ohne doppelte Spalten), skip: übersprungene Zeilen, dup: ausgelassene Spaltennamen }.
 // hdrRow: 0 = automatisch, sonst Nummer der Kopfzeile (ab 1). Doppelt heißt: gleicher Spaltenname und in jeder Zeile
 // gleiche Werte wie eine Spalte davor (z. B. dieselbe Energie-Achse je Messung nebeneinander).
-function tidyRows(rows, useHeader = P.useHeader, hdrRow = P.hdrRow) {
+// hdrRows: Anzahl der Kopfzeilen (z. B. 2 bei pandas mit MultiIndex: „MODULUS GPa“ über „mean“ / „std“); sie werden
+// je Spalte zu einem Namen verbunden („MODULUS GPa mean“).
+function tidyRows(rows, useHeader = P.useHeader, hdrRow = P.hdrRow, hdrRows = P.hdrRows) {
   if (!useHeader || rows.length < 2) return { rows, skip: 0, dup: [] };
   const h = hdrRow > 0 ? Math.min(Math.round(hdrRow) - 1, rows.length - 2) : detectHeaderRow(rows);
-  const body = h ? rows.slice(h) : rows;
+  let body = h ? rows.slice(h) : rows;
+  const nh = Math.max(1, Math.min(Math.round(+hdrRows) || 1, body.length - 1));
+  if (nh > 1) body = mergeHeaderRows(body, nh);
   const w = Math.max(...body.map(r => r.length)), hd = c => String(body[0][c] ?? '').trim();
   const same = (a, b) => body.every((r, i) => !i || String(r[a] ?? '').trim() === String(r[b] ?? '').trim());
   const drop = new Set();
   for (let c = 1; c < w; c++) for (let p = 0; p < c; p++) if (!drop.has(p) && hd(c) && hd(c) === hd(p) && same(c, p)) { drop.add(c); break; }
-  if (!h && !drop.size) return { rows, skip: 0, dup: [] };
+  if (!h && !drop.size && nh < 2) return { rows, skip: 0, dup: [] };
   const keep = Array.from({ length: w }, (_, c) => c).filter(c => !drop.has(c));
-  return { rows: drop.size ? body.map(r => keep.map(c => r[c] ?? '')) : body, skip: h, dup: [...drop].map(hd) };
+  return { rows: drop.size ? body.map(r => keep.map(c => r[c] ?? '')) : body, skip: h, dup: [...drop].map(hd), hdrs: nh > 1 ? nh : 0 };
+}
+// Python-Tupel als Spaltenname (aus pandas mit MultiIndex): „('Sample', '')“ → „Sample“, „('a', 'b')“ → „a b“
+function untuple(s) {
+  const t = String(s ?? '').trim();
+  if (!/^\(\s*(['"]).*\)$/.test(t)) return t;
+  const parts = [...t.matchAll(/(['"])((?:(?!\1).)*)\1/g)].map(m => m[2].trim());
+  return parts.length ? parts.filter(Boolean).join(' ') : t;
+}
+// Die ersten nh Zeilen zu einer Kopfzeile verbinden: je Spalte die Einträge von oben nach unten mit Leerzeichen,
+// gleiche aufeinanderfolgende nur einmal. Leere Zellen oberer Zeilen erben den Eintrag links davon (verbundene Zellen
+// aus Excel), wenn darunter etwas steht. Ist eine Kopfzeile kürzer als die Tabelle (z. B. führender Tabulator beim
+// Kopieren verloren gegangen), wird sie rechtsbündig ausgerichtet. Folgt eine Zeile, in der nur die erste Zelle
+// gefüllt ist (Indexname bei pandas, z. B. „('Sample', '')“), wird sie zum Namen der ersten Spalte.
+function mergeHeaderRows(body, nh) {
+  const w = Math.max(...body.map(r => r.length));
+  const hs = body.slice(0, nh).map(r => {
+    const c = r.map(untuple);
+    return c.length < w ? [...Array(w - c.length).fill(''), ...c] : c;
+  });
+  for (let i = 0; i < nh - 1; i++) {
+    let last = '';
+    for (let c = 0; c < w; c++) {
+      if (hs[i][c]) { last = hs[i][c]; continue; }
+      if (last && hs.slice(i + 1).some(r => r[c])) hs[i][c] = last;
+    }
+  }
+  const names = Array.from({ length: w }, (_, c) => hs.map(r => r[c]).filter((v, i, a) => v && v !== a[i - 1]).join(' '));
+  let rest = body.slice(nh);
+  const ix = rest[0];
+  if (ix && w > 1 && !names[0] && String(ix[0] ?? '').trim() && ix.slice(1).every(v => !String(v ?? '').trim())) {
+    names[0] = untuple(ix[0]);
+    rest = rest.slice(1);
+  }
+  return [names, ...rest];
 }
 function buildData(rows, useHeader = P.useHeader) {
   const n = Math.max(1, ...rows.map(r => r.length));
@@ -3184,6 +3223,7 @@ function buildDataPanel() {
   });
   const info = [`${D.n} Zeilen × ${cols.length} Spalten`];
   if (tidied.skip) info.push(`Kopfblock übersprungen: Spaltennamen aus Zeile ${tidied.skip + 1}, ${tidied.skip} Zeilen davor ausgelassen (Einstellung „Kopfzeile in Zeile“)`);
+  if (tidied.hdrs) info.push(`Kopfzeile aus ${tidied.hdrs} Zeilen zu Spaltennamen verbunden (Einstellung „Kopfzeile hat Zeilen“)`);
   if (tidied.dup.length) info.push(`${tidied.dup.length} doppelte Spalte${tidied.dup.length === 1 ? "" : "n"} mit gleichen Werten ausgelassen: ${[...new Set(tidied.dup)].join(", ")}`);
   if (roleUsed) info.push(`lange Form umgeformt: Werte aus „${roleUsed}“ sind jetzt Spalten (Vorschau zeigt das Ergebnis)`);
   if (fileMerge && P.fileCols !== 'separate') info.push(`${fileMerge.cols.length} Messwert-Spalten der Dateien zu „${fileMerge.names.join('“, „')}“ zusammengelegt (Vorschau zeigt das Ergebnis)`);
@@ -4297,7 +4337,7 @@ $$('[data-p]').forEach(el => {
     let v = el.type === 'checkbox' ? el.checked : (el.type === 'number' || el.dataset.num) ? parseFloat(el.value) : el.value;
     if (typeof v === 'number' && isNaN(v)) return;
     setPath(P, k, v);
-    if (k === 'useHeader' || k === 'roleCol' || k === 'hdrRow') { if (k === 'roleCol') P.ys = []; seriesSig = ''; rebuildData(); }
+    if (k === 'useHeader' || k === 'roleCol' || k === 'hdrRow' || k === 'hdrRows') { if (k === 'roleCol') P.ys = []; seriesSig = ''; rebuildData(); }
     if (k === 'fileCols') { P.ys = []; fileHue(true); seriesSig = ''; rebuildData(); }
     if (k === 'err' && v === 'cols' && !P.errCols.hi && !P.errCols.lo) { const g = guessErrCols(D); if (g) P.errCols = g; }
     if (['x', 'hue', 'style', 'size', 'bar.stat', 'bar.mode', 'bar.orient', 'hist.binMode'].includes(k)) buildColumnSelects();
@@ -4368,7 +4408,7 @@ function loadFile(f, handle) {
 // Eine Tabelle vor dem Öffnen auf die gewählten Spalten kürzen. Ergebnis: dieselben rows, wenn alles bleibt
 // (oder nichts zu wählen ist), gekürzte Zeilen, oder null = abgebrochen. Ohne Kopfzeile gelten die Namen „Spalte n“.
 async function pickTable(rows, file) {
-  P.hdrRow = 0;   // neue Datei: Kopfzeile wieder automatisch erkennen
+  P.hdrRow = 0; P.hdrRows = 1;   // neue Datei: Kopfzeile wieder automatisch erkennen, eine Zeile
   const base = tidyRows(rows).rows;   // Kopfblock und doppelte Spalten schon in der Auswahl weglassen
   const w = Math.max(...base.map(r => r.length)), hdr = P.useHeader && base.length > 1;
   const full = hdr ? base : [Array.from({ length: w }, (_, c) => `Spalte ${c + 1}`), ...base];
@@ -4436,7 +4476,7 @@ async function loadFiles(files, append) {
   const rows = combineTables(parts);
   wb = null; $('#sheetSel').hidden = true;
   $('#src').value = toTSV(rows);
-  P.useHeader = true; P.hdrRow = 0;   // zusammengeführt: saubere Tabelle mit Kopfzeile oben
+  P.useHeader = true; P.hdrRow = 0; P.hdrRows = 1;   // zusammengeführt: saubere Tabelle mit Kopfzeile oben
   if (!P.types[SRC_COL]) P.types[SRC_COL] = 'cat';   // Dateinamen wie „1“, „2“ sind Namen, keine Zahlen
   tIdx = 0; seriesSig = ''; parseSrc();
   if (fileMerge) { P.ys = []; if (fileMerge.x) P.x = fileMerge.x; }   // Y passend zur Darstellung neu wählen
@@ -4554,14 +4594,14 @@ function removeSeriesData(key) {
   const keepCols = cols.map((_, ci) => ci).filter(ci => !cleared.has(ci) || keepRows.some(r => !isNA(raws[ci][r])));
   const out = keepRows.map(r => keepCols.map(ci => raws[ci][r]));
   if (P.useHeader) out.unshift(keepCols.map(ci => cols[ci].name));
-  const before = { src: $('#src').value, tIdx, hdrRow: P.hdrRow }, name = plainRich(s.legend || s.label);
-  $('#src').value = toTSV(out); P.hdrRow = 0;   // geschrieben wird die bereinigte Tabelle, Kopfzeile oben
+  const before = { src: $('#src').value, tIdx, hdrRow: P.hdrRow, hdrRows: P.hdrRows }, name = plainRich(s.legend || s.label);
+  $('#src').value = toTSV(out); P.hdrRow = 0; P.hdrRows = 1;   // geschrieben wird die bereinigte Tabelle, Kopfzeile oben
   wb = null; $('#sheetSel').hidden = true; tIdx = 0; seriesSig = '';
   if (sel && sel.kind === 'series' && sel.key === key) setSel(null);
   parseSrc(); render();
   const gone = cols.length - keepCols.length;
   toast(`„${name}“ aus den Daten entfernt (${del.size} Zeilen${gone ? `, ${gone} Spalte${gone === 1 ? '' : 'n'}` : ''} weniger)`, {
-    label: 'Rückgängig', fn: () => { $('#src').value = before.src; tIdx = before.tIdx; P.hdrRow = before.hdrRow; syncUI(); seriesSig = ''; parseSrc(); render(); toast(`„${name}“ wiederhergestellt`); } });
+    label: 'Rückgängig', fn: () => { $('#src').value = before.src; tIdx = before.tIdx; P.hdrRow = before.hdrRow; P.hdrRows = before.hdrRows; syncUI(); seriesSig = ''; parseSrc(); render(); toast(`„${name}“ wiederhergestellt`); } });
 }
 let xlsxP = null;
 function loadSheetJS() {
