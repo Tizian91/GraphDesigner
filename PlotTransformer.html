@@ -221,6 +221,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
           <label title="Alle Panels haben denselben Y-Bereich; Zahlen nur an der linken Spalte. Ohne Haken bekommt jedes Panel seinen eigenen Bereich"><input type="checkbox" data-p="facet.sharey"> gemeinsame Y-Achse</label></div>
         <div class="row"><label><input type="checkbox" data-p="facet.titles"> Titel über jedem Panel</label></div>
         <p class="hint" id="facetInfo"></p>
+        <div id="facetPanels"></div>
       </div>
     </div>
     <div id="statBox">
@@ -683,8 +684,9 @@ const freshP = () => ({
   trendSLo: '', trendSHi: '',                    // Untergrund nur zwischen … und … abziehen (leer = offen), außerhalb bleiben die Werte
   trendLeg: 'none', trendLegText: '',            // gezeichnete Trendlinie in der Legende: 'none' / 'one' (ein Eintrag) / 'each' (je Reihe); Text leer = automatisch
   // Subplots: by '' = aus, '@series' = jede Reihe ein Panel, sonst Spaltenname (ein Panel je Wert); cols = Spalten im Raster,
-  // sharex / sharey = gemeinsame Achsen (innere Panels ohne Zahlen), gap = Abstand zwischen den Panels (pt), titles = Titel über jedem Panel
-  facet: { by: '', cols: 1, sharex: true, sharey: true, gap: 6, titles: true },
+  // sharex / sharey = gemeinsame Achsen (innere Panels ohne Zahlen), gap = Abstand zwischen den Panels (pt), titles = Titel über jedem Panel;
+  // order = Reihenfolge der Panels (Kennungen), panels = je Panel { yTitle, yMin, yMax } (leer = wie für alle; Grenzen nur ohne gemeinsame Y-Achse)
+  facet: { by: '', cols: 1, sharex: true, sharey: true, gap: 6, titles: true, order: [], panels: {} },
   refSub: {},                                    // Referenz abziehen: { Reihe: { ref: Bezugsreihe, f: Faktor } } (nach der Normierung)
   bar: { stat: 'value', mode: 'dodge', orient: 'v', order: 'data', base: 0, zero: true },
   hist: { binMode: 'fd', bins: 10, width: 1, stat: 'count', multiple: 'layer' },
@@ -1573,11 +1575,16 @@ function facetCol(sp) {
 function facetPanels(res) {
   const by = P.facet.by;
   if (!by || res.sp.t === 'heatmap') return null;
-  if (by === '@series') { const vis = res.series.filter(s => !s.hidden); return vis.length ? vis.map(s => ({ title: s.legend, series: [s] })) : null; }
-  if (!res.facets) return null;
-  const ps = res.facets.map(f => ({ title: f, series: res.series.filter(s => s.facet === f) })).filter(p => p.series.some(s => !s.hidden));
-  return ps.length ? ps : null;
+  let ps;
+  if (by === '@series') ps = res.series.filter(s => !s.hidden).map(s => ({ id: s.key, title: s.legend, series: [s] }));
+  else if (res.facets) ps = res.facets.map(f => ({ id: f, title: f, series: res.series.filter(s => s.facet === f) })).filter(p => p.series.some(s => !s.hidden));
+  if (!ps || !ps.length) return null;
+  // eigene Reihenfolge (im Subplot-Abschnitt gezogen); neue Panels hinten
+  const ord = P.facet.order || [], pos = id => { const i = ord.indexOf(id); return i < 0 ? 1e6 : i; };
+  return ps.map((p, i) => [p, i]).sort((a, b) => pos(a[0].id) - pos(b[0].id) || a[1] - b[1]).map(a => a[0]);
 }
+// Einstellungen eines Panels: eigener Y-Achsentitel und eigene Grenzen
+const facetCfg = id => (P.facet.panels || {})[id] || {};
 
 /* ---------- Normierung: jede Reihe so skalieren, dass sie an einer Stelle denselben Wert hat ---------- */
 const NORM_TYPES = ['line', 'scatter', 'linept', 'area'];
@@ -2963,7 +2970,11 @@ function facetPlot(res, preview) {
     notes.push(...probe.notes);
     if (fo.sharex && probe.doms.x) dom.x = probe.doms.x;
     if (fo.sharey) { if (probe.doms.y) dom.y = probe.doms.y; if (probe.doms.y2) dom.y2 = probe.doms.y2; }
-    const axX = titleOf('xTitle', probe.axT.x), axY = titleOf('yTitle', probe.axT.y);
+    // Eigene Y-Achsentitel: dann trägt jedes Panel seinen Titel selbst (ohne eigenen: der gemeinsame), statt eines Titels für alle
+    const ownY = panels.some(p => facetCfg(p.id).yTitle), y0 = { yTitle: S.yTitle, yMin: S.yMin, yMax: S.yMax };
+    const panelS = p => { const c = facetCfg(p.id), own = !fo.sharey;
+      return { yTitle: ownY ? c.yTitle || y0.yTitle : ' ', yMin: own && c.yMin ? c.yMin : y0.yMin, yMax: own && c.yMax ? c.yMax : y0.yMax }; };
+    const axX = titleOf('xTitle', probe.axT.x), axY = ownY ? '' : titleOf('yTitle', probe.axT.y);
     // Kopf und Fuß der ganzen Abbildung
     const manual = S.marginMode === 'manual';
     const centerT = S.titleAlign === 'center';
@@ -2988,7 +2999,7 @@ function facetPlot(res, preview) {
     let mL = 0, mR = 0, mT = 0, mB = 0, rotX = 0, y2 = false;
     const cw0 = Math.max(60, (W - rightRes) / nc), ch0 = Math.max(50, (H - head - foot) / nr);
     panels.forEach((p, i) => {
-      setS({ figW: cw0, figH: ch0 });
+      setS({ figW: cw0, figH: ch0, ...panelS(p) });
       const b = buildPlot({ ...res, series: p.series, dom, idPfx: 'q', noAnn: true }, false);
       mL = Math.max(mL, b.rect.x0); mR = Math.max(mR, b.W - b.rect.x1); mT = Math.max(mT, b.rect.y0); mB = Math.max(mB, b.H - b.rect.y1);
       rotX = Math.max(rotX, b.rotX); y2 = y2 || b.useY2;
@@ -2999,7 +3010,7 @@ function facetPlot(res, preview) {
     const yW = yTB ? yTB.h + labelPad : 0, xH = xTB ? xTB.h + labelPad : 0;
     const L0 = manual ? S.mL * PT : mL + yW, R0 = manual ? S.mR * PT : mR, T0 = manual ? S.mT * PT : mT, B0 = manual ? S.mB * PT : mB + xH;
     const ml = [], mr = [], mt = [], mb = [];
-    for (let c = 0; c < nc; c++) { ml[c] = Math.ceil(c === 0 ? L0 : fo.sharey ? 0 : mL); mr[c] = Math.ceil(c === nc - 1 ? R0 : gp + (y2 ? mR : 0)); }
+    for (let c = 0; c < nc; c++) { ml[c] = Math.ceil(c === 0 ? L0 : fo.sharey && !ownY ? 0 : mL); mr[c] = Math.ceil(c === nc - 1 ? R0 : gp + (y2 ? mR : 0)); }
     for (let r = 0; r < nr; r++) { mt[r] = Math.ceil((r === 0 ? T0 : gp + (fo.sharex && pTH ? tickOut : 0)) + pTH); mb[r] = Math.ceil(r === nr - 1 ? B0 : fo.sharex ? 0 : mB); }
     const sum = a => a.reduce((x, y) => x + y, 0);
     const pw = Math.max(20, Math.floor((W - rightRes - sum(ml) - sum(mr)) / nc));
@@ -3013,7 +3024,7 @@ function facetPlot(res, preview) {
       // Zahlen an der X-Achse, wenn unter dem Panel keines mehr folgt; an der Y-Achse nur in der linken Spalte
       const hideX = fo.sharex && i + nc < n, hideY = fo.sharey && c > 0;
       setS({ figW: ml[c] + pw + mr[c], figH: mt[r] + ph + mb[r], marginMode: 'manual', mL: ml[c] / PT, mR: mr[c] / PT, mT: mt[r] / PT, mB: mb[r] / PT,
-        legendPos: i === legPanel ? keep.legendPos : 'none' });
+        legendPos: i === legPanel ? keep.legendPos : 'none', ...panelS(p) });
       const b = buildPlot({ ...res, series: p.series, dom, idPfx: `p${i}_`, noAnn: true, hideX, hideY, rotX, legRes: i === legPanel ? legRes : null }, preview);
       built.push({ b, x0, y0 });
       out.push(`<g transform="translate(${f2(x0)} ${f2(y0)})">${b.inner}</g>`);
@@ -3862,6 +3873,37 @@ $('#normSame').addEventListener('change', e => {
 });
 // Je Reihe wählen: keine Referenz oder „− Faktor × andere Reihe“ (nur neu aufbauen, wenn sich etwas geändert hat)
 let refSubSig = '';
+// Subplots: Liste der Panels zum Umsortieren, je Panel eigener Y-Achsentitel und eigene Y-Grenzen
+let facetSig = '';
+function updateFacetList(res) {
+  const box = $('#facetPanels'), ps = P.facet.by ? facetPanels(res) : null;
+  const sig = JSON.stringify([ps && ps.map(p => [p.id, p.title]), P.facet.sharey]);
+  if (sig === facetSig) return;
+  facetSig = sig; box.innerHTML = '';
+  if (!ps) return;
+  const sh = P.facet.sharey, tip = sh ? 'Eigene Grenzen nur ohne gemeinsame Y-Achse' : '';
+  box.innerHTML = `<div class="hint" style="margin-top:6px">Je Panel: mit ⠿ umsortieren; Y-Achsentitel statt des gemeinsamen (dann trägt jedes Panel seinen eigenen), Y-Bereich von … bis (leer = automatisch bzw. wie bei den Achsen)</div>`;
+  const list = document.createElement('div');
+  for (const p of ps) {
+    const row = document.createElement('div'); row.className = 'row lv'; row.dataset.lv = p.id;
+    row.innerHTML = `<span class="handle" draggable="true" title="Ziehen zum Umsortieren">⠿</span><span class="facetTag" title="${esc(p.id)}">${esc(plainRich(p.title))}</span>` +
+      `<input data-fp="yTitle" placeholder="Y-Achsentitel" style="flex:1;min-width:60px" title="Eigener Y-Achsentitel dieses Panels (Formeln wie bei den Achsen, z. B. $H^3/E^{*2}$); leer = gemeinsamer Titel">` +
+      `<input data-fp="yMin" placeholder="min" style="width:52px" title="${tip || 'Untere Grenze der Y-Achse dieses Panels; leer = automatisch'}"${sh ? ' disabled' : ''}>` +
+      `<input data-fp="yMax" placeholder="max" style="width:52px" title="${tip || 'Obere Grenze der Y-Achse dieses Panels; leer = automatisch'}"${sh ? ' disabled' : ''}>`;
+    row.querySelectorAll('[data-fp]').forEach(inp => {
+      const k = inp.dataset.fp; inp.value = facetCfg(p.id)[k] || '';
+      inp.oninput = () => {
+        const o = P.facet.panels[p.id] || (P.facet.panels[p.id] = {});
+        if (inp.value === '') delete o[k]; else o[k] = inp.value;
+        if (!Object.keys(o).length) delete P.facet.panels[p.id];
+        render();
+      };
+    });
+    list.appendChild(row);
+  }
+  makeSortable(list, order => { P.facet.order = order; facetSig = ''; render(); });
+  box.appendChild(list);
+}
 function showRefSub(res) {
   const many = res.series.length > 1;
   const ss = res.series.slice(0, 60), rs = P.refSub || {};
@@ -3984,6 +4026,7 @@ function renderNow() {
   catch (err) { console.error(err); $('#status').textContent = 'Fehler beim Zeichnen: ' + err.message; return; }
   R = { res, plot };
   updateSeriesPanel(res);
+  updateFacetList(res);
   showNormInfo(res);
   const view = $('#view');
   if ($('#fit').checked) {
@@ -5428,11 +5471,18 @@ function pythonCode() {
     const gcols = [...new Set(Object.keys((res.series[0] || {}).lv || {}).filter(d => m[d]).map(d => nm(m[d])))];
     const fc = fcol && colByName(fcol);
     L.push(fcol ? `# Subplots: ein Panel je Wert von ${plainRich(fcol)}` : '# Subplots: jede Reihe in einem eigenen Panel', 'daten = df');
-    if (fcol) L.push(`panels = [(p, daten[daten[${py(fcol)}] == p]) for p in ${fc && fc.type !== 'cat' ? `sorted(daten[${py(fcol)}].dropna().unique())` : `pd.unique(daten[${py(fcol)}].dropna())`}]`);
+    // Panels in der Reihenfolge der Vorschau: Werte der Spalte bzw. Stufen der Reihen ausdrücklich aufgezählt
+    const rawOf = p => { const r = p.series[0].recs[0].r, v = fc.val[r]; return v == null ? 'None' : fc.type === 'num' ? pyNum(v) : fc.type === 'date' ? `pd.Timestamp(${py(new Date(v).toISOString().slice(0, 19))})` : py(v); };
+    const keyDims = Object.keys((res.series[0] || {}).lv || {}).filter(d => m[d]);
+    const catKeys = keyDims.length && keyDims.every(d => res.dims[d] && res.dims[d].kind === 'cat');
+    const keyOf = p => { const v = keyDims.map(d => py(p.series[0].lv[d])); return v.length === 1 ? v[0] : `(${v.join(', ')})`; };
+    if (fcol && fc) L.push(`panels = [(p, daten[daten[${py(fcol)}] == p]) for p in [${fpan.map(rawOf).join(', ')}]]`);
+    else if (gcols.length && catKeys) L.push(`gruppen = dict(list(daten.groupby(${gcols.length === 1 ? py(gcols[0]) : `[${gcols.map(py).join(', ')}]`}, sort=False)))`,
+      `panels = [(k, gruppen[k]) for k in [${fpan.map(keyOf).join(', ')}]]`);
     else if (gcols.length) L.push(`panels = list(daten.groupby(${gcols.length === 1 ? py(gcols[0]) : `[${gcols.map(py).join(', ')}]`}, sort=False))`);
     else L.push('panels = [("", daten)]');
-    L.push('for ax, (titel, df) in zip(axes.flat, panels):');
-    fStart = L.length;
+    L.push('for ax, (titel, df) in zip(axes.flat, panels):', 'df = df.copy()   # eigener Teil der Daten (Spalten dürfen ergänzt werden)');
+    fStart = L.length - 1;
   }
   if (ec) {
     // Fehlergrenzen stehen in der Tabelle: mit matplotlib zeichnen (yerr), nicht von seaborn schätzen lassen
@@ -5492,12 +5542,24 @@ function pythonCode() {
   let fAx = -1;
   if (fpan) {
     if (sets.title) L.push(`fig.suptitle(${sets.title})`);
-    const xl = S.xTitle === ' ' ? null : sets.xlabel || (X && pyText(X)), yl = S.yTitle === ' ' ? null : sets.ylabel || (Y && pyText(Y));
+    // je Panel: eigener Y-Achsentitel (sonst der gemeinsame) und eigene Grenzen (nur ohne gemeinsame Y-Achse)
+    const ownY = fpan.some(p => facetCfg(p.id).yTitle), yAll = S.yTitle === ' ' ? '""' : sets.ylabel || (Y && pyText(Y));
+    const perAx = fpan.map(p => {
+      const c = facetCfg(p.id), o = [];
+      if (ownY) o.push(`ylabel=${c.yTitle ? pyText(c.yTitle) : yAll || '""'}`);
+      const lo = !fo.sharey && c.yMin ? parseUser(c.yMin) : null, hi = !fo.sharey && c.yMax ? parseUser(c.yMax) : null;
+      if (lo != null || hi != null) o.push(`ylim=(${pyNum(lo)}, ${pyNum(hi)})`);
+      return `dict(${o.join(', ')})`;
+    });
+    const xl = S.xTitle === ' ' ? null : sets.xlabel || (X && pyText(X)), yl = ownY || S.yTitle === ' ' ? null : sets.ylabel || (Y && pyText(Y));
     if (xl) L.push(`fig.supxlabel(${xl}${S.labelBold ? ', fontweight="bold"' : ''})`);
     if (yl) L.push(`fig.supylabel(${yl}${S.labelBold ? ', fontweight="bold"' : ''})`);
     delete sets.title; sets.xlabel = sets.ylabel = '""';
-    L.push('for ax in axes.flat[:len(panels)]:');
+    const anyAx = perAx.some(d => d !== 'dict()');
+    if (anyAx) L.push(`achsen = [${perAx.join(', ')}]   # je Panel: Y-Achsentitel, Grenzen`);
+    L.push(anyAx ? 'for ax, eigen in zip(axes.flat, achsen):' : 'for ax in axes.flat[:len(panels)]:');
     fAx = L.length;
+    if (anyAx) fAx = -fAx;   // nach den gemeinsamen Einstellungen noch ax.set(**eigen)
   }
   if (S.xScale === 'log' && !sp.xCat) sets.xscale = '"log"';
   if (S.yScale === 'log') sets.yscale = '"log"';
@@ -5509,7 +5571,7 @@ function pythonCode() {
     sets.ylim = `(${pyNum(parseUser(S.yMin) ?? +res2.yDom[0].toPrecision(6))}, ${pyNum(parseUser(S.yMax) ?? +res2.yDom[1].toPrecision(6))})`;
   const sk = kw(sets); if (sk) L.push(`ax.set(${sk})`);
   if (S.spines === 'lb') L.push('sns.despine(ax=ax)');
-  if (S.labelBold && !fpan) L.push('ax.xaxis.label.set_fontweight("bold")', 'ax.yaxis.label.set_fontweight("bold")');
+  if (S.labelBold) L.push(...(fpan ? ['ax.yaxis.label.set_fontweight("bold")'] : ['ax.xaxis.label.set_fontweight("bold")', 'ax.yaxis.label.set_fontweight("bold")']));
   if (S.tickBold) L.push('plt.setp(ax.get_xticklabels() + ax.get_yticklabels(), fontweight="bold")');
   if (S.yTickShow === 'marks') L.push('ax.tick_params(axis="y", which="both", labelleft=False)   # Y-Ticks ohne Zahlen');
   else if (S.yTickShow === 'none') L.push('ax.tick_params(axis="y", which="both", left=False, labelleft=False)   # Y-Ticks ausgeblendet');
@@ -5533,6 +5595,7 @@ function pythonCode() {
   if (ren.length && S.legendPos !== 'none' && t !== 'heatmap') L.push('if ax.get_legend():', `    namen = {${ren.map(([d, v]) => `${py(nm(m[d]))}: ${pyText(v.trim())}`).join(', ')}}`,
     '    for txt in [ax.get_legend().get_title(), *ax.get_legend().get_texts()]:', '        txt.set_text(namen.get(txt.get_text(), txt.get_text()))');
   if (fpan) {
+    if (fAx < 0) { fAx = -fAx; L.push('ax.set(**eigen)'); }
     indent(fAx);
     // Legende nur einmal: außen für die ganze Abbildung, sonst im Panel wie in der Vorschau
     const lp = { ul: 0, ur: Math.min(fnc, fpan.length) - 1, ll: (fnr - 1) * fnc, lr: fpan.length - 1 }[S.legendPos] ?? 0;
@@ -5647,6 +5710,10 @@ function sanitizeP(o) {
   if (!NORM_MODES.includes(p.norm.mode)) p.norm.mode = 'none';
   p.facet.cols = isFinite(p.facet.cols) ? Math.max(1, Math.min(12, Math.round(p.facet.cols))) : 1;
   p.facet.gap = isFinite(p.facet.gap) ? Math.max(0, Math.min(144, p.facet.gap)) : 6;
+  p.facet.order = Array.isArray(p.facet.order) ? p.facet.order.filter(x => typeof x === 'string') : [];
+  const fp = p.facet.panels;
+  p.facet.panels = fp && typeof fp === 'object' && !Array.isArray(fp) ? Object.fromEntries(Object.entries(fp).filter(([, v]) => v && typeof v === 'object')
+    .map(([k, v]) => [k, Object.fromEntries(['yTitle', 'yMin', 'yMax'].filter(q => typeof v[q] === 'string' && v[q] !== '').map(q => [q, v[q]]))])) : {};
   const rs = p.refSub;
   p.refSub = rs && typeof rs === 'object' && !Array.isArray(rs) ? Object.fromEntries(Object.entries(rs)
     .filter(([k, v]) => v && typeof v.ref === 'string' && v.ref && v.ref !== k)

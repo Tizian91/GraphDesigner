@@ -707,15 +707,29 @@ document.getElementById('app').onload = async () => {
       check('Subplots: Trefferflächen aus allen Panels', ev(`new Set(R.plot.hits.map(h => h.sk)).size`), 6);
       const py = ev(`pythonCode()`);
       check('Subplots: Python mit plt.subplots und Schleife je Panel', [py.includes('fig, axes = plt.subplots(2, 2, figsize='), py.includes('sharex=True, sharey=True, squeeze=False'),
-        py.includes('panels = [(p, daten[daten["Probe"] == p]) for p in sorted(daten["Probe"].dropna().unique())]'), py.includes('for ax, (titel, df) in zip(axes.flat, panels):\n    sns.lineplot(')], [true, true, true, true]);
+        py.includes('panels = [(p, daten[daten["Probe"] == p]) for p in [5, 10, 20]]'), py.includes('for ax, (titel, df) in zip(axes.flat, panels):\n    df = df.copy()   # eigener Teil der Daten (Spalten dürfen ergänzt werden)\n    sns.lineplot(')], [true, true, true, true]);
       ev(`P.facet.sharey=false;P.facet.gap=10;renderNow()`);
       const b2 = ev(`R.plot.regions.filter(r => r.sel === 'plot').map(r => r.box)`);
       check('Subplots: eigene Y-Achse je Panel → Platz für die Zahlen dazwischen', b2[1][0] - (b2[0][0] + b2[0][2]) > 10 * 96 / 72, true);
+      // je Panel: Reihenfolge, eigener Y-Achsentitel, eigene Grenzen
+      ev(`P.facet.cols=1;P.facet.order=['20','5'];P.facet.panels={'20':{yTitle:'Zwanzig',yMin:'-5',yMax:'50'},'10':{yTitle:'Zehn'}};renderNow()`);
+      check('Subplots: Panels in eigener Reihenfolge, neue hinten', ev(`facetPanels(R.res).map(p => p.id)`), ['20', '5', '10']);
+      check('Subplots: Liste der Panels im Subplot-Abschnitt', ev(`[...$$('#facetPanels .lv')].map(r => r.dataset.lv)`), ['20', '5', '10']);
+      const s3 = ev(`exportPlot().svg`);
+      check('Subplots: eigene Y-Achsentitel, ohne eigenen der gemeinsame', [s3.includes('>Zwanzig</text>'), s3.includes('>Zehn</text>'), (s3.match(/>Wert<\/text>/g) || []).length], [true, true, 1]);
+      check('Subplots: eigene Y-Grenzen nur im ersten Panel', ev(`R.plot.geo.fromFig('data', 0, R.plot.geo.rect.y1)[1]`), -5, 1e-6);
+      const py3 = ev(`pythonCode()`);
+      check('Subplots: Python mit Reihenfolge und Einstellungen je Panel', [py3.includes('for p in [20, 5, 10]]'), py3.includes('achsen = [dict(ylabel="Zwanzig", ylim=(-5, 50)), dict(ylabel="Wert"), dict(ylabel="Zehn")]'),
+        py3.includes('for ax, eigen in zip(axes.flat, achsen):'), py3.includes('    ax.set(**eigen)'), py3.includes('fig.supylabel')], [true, true, true, true, false]);
+      ev(`P.facet.sharey=true;renderNow()`);
+      check('Subplots: bei gemeinsamer Y-Achse Grenzen gesperrt und ohne Wirkung', [ev(`$('#facetPanels [data-fp="yMin"]').disabled`), ev(`pythonCode()`).includes('ylim=(-5')], [true, false]);
+      check('Subplots-Einstellungen im Projekt geprüft', ev(`(f => [f.order, f.panels])(sanitizeP({facet:{order:['a',3],panels:{a:{yTitle:'T',yMin:2,x:'y'},b:null}}}).facet)`), [['a'], { a: { yTitle: 'T' } }]);
+      ev(`P.facet.order=[];P.facet.panels={};P.facet.cols=2;P.facet.sharey=false`);
       ev(`P.facet={by:'@series',cols:1,sharex:true,sharey:true,gap:6,titles:true};P.series={B:{hidden:true}};seriesSig='';renderNow()`);
       check('Subplots je Reihe: ausgeblendete Reihe ohne Panel', ev(`R.plot.facet`), { n: 1, nr: 1, nc: 1 });
       ev(`P.series={};seriesSig='';renderNow()`);
       check('Subplots je Reihe: zwei Panels untereinander', ev(`R.plot.facet`), { n: 2, nr: 2, nc: 1 });
-      check('Subplots je Reihe: Python gruppiert nach den Reihen', ev(`pythonCode()`).includes('panels = list(daten.groupby("Variable", sort=False))'), true);
+      check('Subplots je Reihe: Python gruppiert nach den Reihen', (q => q.includes('gruppen = dict(list(daten.groupby("Variable", sort=False)))') && q.includes('panels = [(k, gruppen[k]) for k in ["A", "B"]]'))(ev(`pythonCode()`)), true);
       ev(`P.facet.by='';renderNow()`);
       check('Subplots aus: ein Diagramm', ev(`R.plot.facet`), undefined);
       check('Subplots im Projekt geprüft', ev(`(p => [p.facet.cols, p.facet.gap, p.facet.by, p.facet.sharex])(sanitizeP({facet:{by:'X',cols:40,gap:-3,sharex:'ja'}}))`), [12, 0, 'X', true]);
