@@ -99,6 +99,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
 .flt select{max-width:120px}
 .flt input{width:80px;flex:1;min-width:70px}
 .flt .fltAdd{max-width:110px}
+.facetTag{font-size:11px;color:var(--muted);background:var(--accent-soft);border-radius:3px;padding:0 4px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grid{display:grid;gap:4px 6px;align-items:center;margin:6px 0}
 .grid .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grid input[type=number]{width:52px}
@@ -210,6 +211,18 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     <div class="row" id="rowHueBins"><span>Numerisch: in Klassen einteilen (0 = fortlaufend)</span><input type="number" min="0" max="12" data-p="hueBins"></div>
     <div class="row"><span>Stil (style)</span><select data-p="style" class="grpSel"></select></div>
     <div class="row" id="rowSize"><span>Größe (size)</span><select data-p="size" class="grpSel"></select></div>
+    <div id="facetBox">
+      <div class="sub" title="Mehrere kleine Diagramme in einem Raster statt aller Reihen in einem: jede Reihe für sich oder ein Panel je Wert einer Spalte (z. B. je Probe). Farben, Stile und Legende gelten für alle Panels gemeinsam.">Subplots</div>
+      <div class="row"><span>Subplots nach</span><select data-p="facet.by" id="facetBy"></select></div>
+      <div id="facetOpts">
+        <div class="row"><span title="Panels je Zeile im Raster; 1 = untereinander (z. B. gestapelte Spektren)">Spalten</span><input type="number" min="1" max="12" step="1" data-p="facet.cols" style="width:48px">
+          <span title="Abstand zwischen den Panels in pt; 0 = sie stoßen aneinander">Abstand (pt)</span><input type="number" min="0" max="144" step="1" data-p="facet.gap" style="width:48px"></div>
+        <div class="row"><label title="Alle Panels haben denselben X-Bereich; Zahlen nur an der untersten Zeile"><input type="checkbox" data-p="facet.sharex"> gemeinsame X-Achse</label>
+          <label title="Alle Panels haben denselben Y-Bereich; Zahlen nur an der linken Spalte. Ohne Haken bekommt jedes Panel seinen eigenen Bereich"><input type="checkbox" data-p="facet.sharey"> gemeinsame Y-Achse</label></div>
+        <div class="row"><label><input type="checkbox" data-p="facet.titles"> Titel über jedem Panel</label></div>
+        <p class="hint" id="facetInfo"></p>
+      </div>
+    </div>
     <div id="statBox">
       <div class="sub">Statistik</div>
       <div class="row"><span>Bei gleichem X-Wert</span>
@@ -669,6 +682,9 @@ const freshP = () => ({
   trendSub: false,                               // Untergrundkorrektur: Trendlinie von jeder Reihe abziehen (vor der Normierung)
   trendSLo: '', trendSHi: '',                    // Untergrund nur zwischen … und … abziehen (leer = offen), außerhalb bleiben die Werte
   trendLeg: 'none', trendLegText: '',            // gezeichnete Trendlinie in der Legende: 'none' / 'one' (ein Eintrag) / 'each' (je Reihe); Text leer = automatisch
+  // Subplots: by '' = aus, '@series' = jede Reihe ein Panel, sonst Spaltenname (ein Panel je Wert); cols = Spalten im Raster,
+  // sharex / sharey = gemeinsame Achsen (innere Panels ohne Zahlen), gap = Abstand zwischen den Panels (pt), titles = Titel über jedem Panel
+  facet: { by: '', cols: 1, sharex: true, sharey: true, gap: 6, titles: true },
   refSub: {},                                    // Referenz abziehen: { Reihe: { ref: Bezugsreihe, f: Faktor } } (nach der Normierung)
   bar: { stat: 'value', mode: 'dodge', orient: 'v', order: 'data', base: 0, zero: true },
   hist: { binMode: 'fd', bins: 10, width: 1, stat: 'count', multiple: 'layer' },
@@ -1424,18 +1440,25 @@ function pipeline() {
   for (const d of ['hue', 'style', 'size', 'extra']) if (sp.m[d]) dims[d] = dimInfo(d, sp.m[d], recs, sp);
   out.dims = dims;
   const keyDims = Object.values(dims).filter(di => di.split);
+  // Subplots nach einer Spalte: ihr Wert gehört zum Schlüssel der Reihe (je Panel eigene Reihen), nicht zu ihrem Namen
+  const fc = facetCol(sp), fLev = new Map();
   const groups = new Map();
   for (const rc of recs) {
     const parts = [];
     let skip = false;
     for (const di of keyDims) { const l = di.get(rc); if (l == null) { skip = true; break; } parts.push(l); }
     if (skip) continue;
-    const key = parts.length ? parts.join(' | ') : (sp.ys.length === 1 ? sp.ys[0] : sp.countMode ? (P.bar.stat === 'percent' ? 'Prozent' : 'Anzahl') : 'Werte');
-    if (!groups.has(key)) groups.set(key, { key, parts, lv: Object.fromEntries(keyDims.map((di, i) => [di.dim, parts[i]])), recs: [] });
+    let fv = null;
+    if (fc) { fv = cellLabel(fc, rc.r); if (fv == null || fv === '') continue; if (!fLev.has(fv)) fLev.set(fv, fc.type !== 'cat' ? fc.val[rc.r] : fLev.size); }
+    const key0 = parts.length ? parts.join(' | ') : (sp.ys.length === 1 ? sp.ys[0] : sp.countMode ? (P.bar.stat === 'percent' ? 'Prozent' : 'Anzahl') : 'Werte');
+    const key = fc ? key0 + ' | ' + fv : key0;
+    if (!groups.has(key)) groups.set(key, { key, key0, fv, parts, lv: Object.fromEntries(keyDims.map((di, i) => [di.dim, parts[i]])), recs: [] });
     groups.get(key).recs.push(rc);
   }
+  if (fc) out.facets = [...fLev.keys()].sort((a, b) => fLev.get(a) - fLev.get(b));
+  const fRank = new Map((out.facets || []).map((f, i) => [f, i]));
   const rank = g => keyDims.reduce((s, di) => s * 1000 + (di.idx.get(g.lv[di.dim]) ?? 999), 0);
-  const gl = [...groups.values()].sort((a, b) => rank(a) - rank(b));
+  const gl = [...groups.values()].sort((a, b) => rank(a) - rank(b) || (fRank.get(a.fv) ?? 0) - (fRank.get(b.fv) ?? 0));
 
   // Kategorien ordnen (Balken, Box, Violin, Heatmap und kategoriale X-Achsen)
   if (sp.xCat) {
@@ -1474,7 +1497,8 @@ function pipeline() {
       if (has.size) g.recs = g.recs.filter(rc => rc.y != null || has.has(srcC.val[rc.r]));
     }
     // recs: Datensätze der Reihe (Zeile r, Y-Spalte v), z. B. für den CSV-Export der geplotteten Zeilen
-    const s = { key: g.key, lv: g.lv, parts: g.parts, label: [...new Set(g.parts)].join(', ') || g.key, pts: [], recs: g.recs };
+    const s = { key: g.key, lv: g.lv, parts: g.parts, label: [...new Set(g.parts)].join(', ') || g.key0, pts: [], recs: g.recs };
+    if (fc) s.facet = g.fv;
     if (t === 'hist') { s.vals = g.recs.map(rc => rc.y).filter(v => v != null); }
     else if (t === 'box' || t === 'violin') {
       const by = new Map();
@@ -1537,6 +1561,22 @@ function pipeline() {
   }
   styleSeries(out);
   return out;
+}
+
+/* ---------- Subplots (Facetten) ---------- */
+// Spalte, nach der die Panels aufgeteilt werden (null: aus, jede Reihe oder Heatmap)
+function facetCol(sp) {
+  const by = P.facet.by;
+  return by && by !== '@series' && sp.t !== 'heatmap' ? colByName(by) : null;
+}
+// Panels: { title, series } in Rasterreihenfolge; null = keine Subplots
+function facetPanels(res) {
+  const by = P.facet.by;
+  if (!by || res.sp.t === 'heatmap') return null;
+  if (by === '@series') { const vis = res.series.filter(s => !s.hidden); return vis.length ? vis.map(s => ({ title: s.legend, series: [s] })) : null; }
+  if (!res.facets) return null;
+  const ps = res.facets.map(f => ({ title: f, series: res.series.filter(s => s.facet === f) })).filter(p => p.series.some(s => !s.hidden));
+  return ps.length ? ps : null;
 }
 
 /* ---------- Normierung: jede Reihe so skalieren, dass sie an einer Stelle denselben Wert hat ---------- */
@@ -1792,7 +1832,10 @@ function styleSeries(out) {
   const { sp, dims } = out, t = sp.t, pal = palColors(S.palette);
   const markers = t === 'scatter' || t === 'linept';
   const sizeIsMarker = t === 'scatter' || t === 'linept';
-  out.series.forEach((s, i) => {
+  const labIdx = new Map();   // Subplots: dieselbe Reihe in allen Panels gleich gestrichelt
+  out.series.forEach((s, i0) => {
+    if (!labIdx.has(s.label)) labIdx.set(s.label, labIdx.size);
+    const i = out.facets ? labIdx.get(s.label) : i0;
     const L = { color: pal[0], dash: 'solid', marker: markers ? 'o' : 'none', lw: S.lineW, ms: S.markerSize, alpha: S.alpha, hatch: '', kind: t === 'bar' ? 'bar' : 'line', axis: 'y', offset: 0,
       markerEdge: S.markerEdge, barAlpha: S.barAlpha, barEdge: S.barEdge, barEdgeColor: S.barEdgeColor, barEdgeW: S.barEdgeW, errW: S.errW, bandAlpha: S.bandAlpha, areaAlpha: S.areaAlpha };
     const h = dims.hue;
@@ -2220,7 +2263,9 @@ function buildPlot(res, preview) {
     title: S.titleSize * cf, base: S.fontSize * cf, small: Math.max(S.tickSize * 0.9, 6) * cf
   };
   const tc = S.textColor, out = [], defs = [], hits = [], notes = [...res.notes];
-  let uid = 0; const nid = p => `${preview ? 'v' : 'e'}${p}${uid++}`;
+  // res.idPfx: eigene IDs je Panel (Subplots), res.dom: vorgegebene Achsenbereiche (gemeinsame Achsen)
+  let uid = 0; const nid = p => `${preview ? 'v' : 'e'}${res.idPfx || ''}${p}${uid++}`;
+  const dom = res.dom || {};
   const vis = res.series.filter(s => !s.hidden);
   const horiz = t === 'bar' && P.bar.orient === 'h';
   const isBarLike = t === 'bar';
@@ -2353,7 +2398,7 @@ function buildPlot(res, preview) {
   const valAxis = (vals, pre, stk) => {
     const log = S[pre + 'Scale'] === 'log';
     const margin = t === 'bar' && S.valueLabels === 'above' ? 0.12 : 0.05;   // Platz für Werte über den Balken
-    const [d0, d1] = domainOf(vals, { log, sticky: stk, margin, min: parseUser(S[pre + 'Min']), max: parseUser(S[pre + 'Max']) });
+    const [d0, d1] = domainOf(vals, { log, sticky: stk, margin, min: dom[pre] ? dom[pre][0] : parseUser(S[pre + 'Min']), max: dom[pre] ? dom[pre][1] : parseUser(S[pre + 'Max']) });
     return { kind: log ? 'log' : 'lin', d0, d1, dec: S[pre + 'Dec'], sci: !!S[pre + 'Sci'], step: parseUser(S[pre + 'Step']), nTicks: S[pre + 'Ticks'] || 0 };
   };
   if (t === 'heatmap') {
@@ -2368,7 +2413,7 @@ function buildPlot(res, preview) {
     roles = { x: ca, y: valAxis(vVals.y, 'y', sticky.y), xTitle: catTitle, yTitle: valTitle };
   } else {
     const log = S.xScale === 'log' && xKind !== 'date';
-    const [d0, d1] = domainOf(xVals, { log, min: parseUser(S.xMin, xKind), max: parseUser(S.xMax, xKind) });
+    const [d0, d1] = domainOf(xVals, { log, min: dom.x ? dom.x[0] : parseUser(S.xMin, xKind), max: dom.x ? dom.x[1] : parseUser(S.xMax, xKind) });
     roles = { x: { kind: xKind === 'date' ? 'date' : log ? 'log' : 'lin', d0, d1, dec: S.xDec, sci: S.xSci, step: xKind === 'date' ? null : parseUser(S.xStep), nTicks: S.xTicks, dateFmt: S.xDate },
       y: valAxis(vVals.y, 'y', sticky.y), xTitle: t === 'hist' ? ysName : catTitle, yTitle: valTitle };
   }
@@ -2389,7 +2434,7 @@ function buildPlot(res, preview) {
       trendLeg.push({ label: lab, h: one });
     }
   }
-  const leg = S.legendPos !== 'none' && t !== 'heatmap' ? legendModel(res, preview, trendLeg) : null;
+  const leg = S.legendPos !== 'none' && t !== 'heatmap' ? legendModel(res.legRes || res, preview, trendLeg) : null;
   const hueNum = res.dims.hue && res.dims.hue.kind === 'num' ? res.dims.hue : null;
   let cbar = null;
   if (t === 'heatmap' && vVals.y.length) { const [a, b] = [minOf(vVals.y), maxOf(vVals.y)]; cbar = { min: a, max: b > a ? b : a + 1, title: ysName, date: false }; }
@@ -2407,7 +2452,8 @@ function buildPlot(res, preview) {
   let bottom = H - pad - (nBlk ? nBlk.h + gap : 0);
   const tickOut = S.tickDir === 'out' ? lw(S.tickLen) : 0, tickPad = lw(3.5), labelPad = lw(4);
   // Y-Achsen: Ticks ganz oder nur ihre Zahlen ausblenden; sideW = Platz für Strich, Abstand und Zahlen neben dem Plotbereich
-  const yShow = S.yTickShow || 'all', y2Show = S.y2TickShow || 'all';
+  // res.hideY / res.hideX: innere Panels bei gemeinsamer Achse ohne Zahlen
+  const yShow = res.hideY && S.yTickShow !== 'none' ? 'marks' : S.yTickShow || 'all', y2Show = S.y2TickShow || 'all';
   const yOut = yShow === 'none' ? 0 : tickOut, y2Out = y2Show === 'none' ? 0 : tickOut;
   const sideW = (ax, show, o) => o + (show === 'all' ? tickPad + (ax.ticks.length ? maxOf(ax.ticks.map(k => tw(k.label, F.tick))) : 0) : 0);
   const lblFont = fontObj(S.labelSize * cf, S.labelBold);
@@ -2432,7 +2478,7 @@ function buildPlot(res, preview) {
     AX.x = makeAxis({ ...roles.x, len: pw, tickPt: S.tickSize * cf, vertical: false, minor: S.minor || S.grid === 'both' });
     AX.y = makeAxis({ ...roles.y, len: ph, tickPt: S.tickSize * cf, vertical: true, minor: S.minor || S.grid === 'both' });
     if (useY2) AX.y2 = makeAxis({ ...roles.y2, len: ph, tickPt: S.tickSize * cf, vertical: true, minor: S.minor });
-    if (manual) { rect = { x0: S.mL * PT, x1: W - S.mR * PT, y0: S.mT * PT, y1: H - S.mB * PT }; continue; }
+    if (manual) { rect = { x0: S.mL * PT, x1: W - S.mR * PT, y0: S.mT * PT, y1: H - S.mB * PT }; rot.x = res.rotX ?? (S.xRot === 'auto' ? 0 : +S.xRot); continue; }
     if (centerT) { [tBlk, sBlk] = titleBlocks(pw); top = topOf(); }
     // X-Beschriftung: drehen, wenn sie sich überlappt
     const xw = AX.x.ticks.map(k => tw(k.label, F.tick)), fh = F.tick.px * 1.15;
@@ -2730,6 +2776,7 @@ function buildPlot(res, preview) {
     const x = X(k.v); if (x < rect.x0 - 1 || x > rect.x1 + 1) continue;
     if (tdraw) tk.push(pathD([[x, rect.y1], [x, rect.y1 + tdir * tl]]));
     const r = rot.x;
+    if (res.hideX) continue;
     if (r === 0) out.push(svgText(x, xLabY + F.tick.px * 0.5 + baselineOff(F.tick), k.label, F.tick, tc, 'middle'));
     else out.push(svgText(x, xLabY + F.tick.px * 0.5 + baselineOff(F.tick), k.label, F.tick, tc, 'end', ` transform="rotate(${-r} ${f2(x)} ${f2(xLabY + F.tick.px * 0.35)})"`));
   }
@@ -2848,7 +2895,7 @@ function buildPlot(res, preview) {
     fromFig: (ref, x, y) => ref === 'fig' ? [x / W, y / H] : [AX.x.inv((x - rect.x0) / pw), AX.y.inv((rect.y1 - y) / ph)]
   };
   const annGeo = [];
-  for (const a of P.ann) {
+  for (const a of res.noAnn ? [] : P.ann) {
     const r = annotSVG(a, geo, cf, preview); if (!r) continue;
     out.push(preview ? `<g data-ann="${esc(a.id)}">${r.svg}</g>` : r.svg);
     annGeo.push({ a, ...r });
@@ -2863,22 +2910,168 @@ function buildPlot(res, preview) {
     regions.push({ sel: 'y', box: [0, rect.y0, rect.x0, ph] });
     if (useY2) regions.push({ sel: 'y2', box: [rect.x1, rect.y0, Math.max(8, W - rightRes - rect.x1), ph] });
     regions.push({ sel: 'plot', box: [rect.x0, rect.y0, pw, ph] });
-    const acc = '#2f6fde', hz = 1 / zoom;
-    const sr = sel && regions.find(r => r.sel === sel.kind);
-    if (sr) out.push(el('rect', { x: sr.box[0], y: sr.box[1], width: sr.box[2], height: sr.box[3], fill: 'none', stroke: acc, 'stroke-width': 1.5 * hz, 'stroke-dasharray': `${f2(4 * hz)} ${f2(3 * hz)}` }));
-    const ag = sel && sel.kind === 'ann' && annGeo.find(g => g.a.id === sel.id);
-    if (ag) {
-      if (ag.a.type !== 'arrow') { const b = ag.box, m = 3 * hz; out.push(el('rect', { x: b[0] - m, y: b[1] - m, width: b[2] + 2 * m, height: b[3] + 2 * m, fill: 'none', stroke: acc, 'stroke-width': hz, 'stroke-dasharray': `${f2(4 * hz)} ${f2(3 * hz)}` })); }
-      const hs = 7 * hz;
-      for (const h of annHandles(ag)) out.push(el('rect', { x: h.x - hs / 2, y: h.y - hs / 2, width: hs, height: hs, fill: '#ffffff', stroke: acc, 'stroke-width': 1.2 * hz }));
-    }
+    out.push(...selMarks(regions, annGeo));
   }
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W2 * 0.75)}pt" height="${f2(H2 * 0.75)}pt" viewBox="${-grow.l} ${-grow.t} ${W2} ${H2}">` +
     (defs.length ? `<defs>${defs.join('')}</defs>` : '') + out.join('') + '</svg>';
   // W, H = Größe des Bildes; ox, oy = Ursprung, falls es nach links oder oben gewachsen ist
   const yDom = roles.y && roles.y.kind !== 'cat' ? [roles.y.d0, roles.y.d1] : null;
-  return { svg, W: W2, H: H2, ox: -grow.l, oy: -grow.t, grown: W2 !== W || H2 !== H, hits, rect, notes, geo, annGeo, regions, yDom };
+  // Für Subplots: Inhalt ohne äußeres <svg>, Achsenbereiche, Drehung der X-Beschriftung, Achsentitel, Trendlinien-Einträge
+  const dm = r => r && r.kind !== 'cat' ? [r.d0, r.d1] : null;
+  return { svg, W: W2, H: H2, ox: -grow.l, oy: -grow.t, grown: W2 !== W || H2 !== H, hits, rect, notes, geo, annGeo, regions, yDom,
+    inner: (defs.length ? `<defs>${defs.join('')}</defs>` : '') + out.join(''), doms: { x: dm(roles.x), y: dm(roles.y), y2: dm(roles.y2) },
+    rotX: rot.x, axT: axTitle, trendLeg, useY2 };
+}
+// Vorschau: Rahmen um den gewählten Bereich und die gewählte Annotation mit Griffen
+function selMarks(regions, annGeo) {
+  const out = [], acc = '#2f6fde', hz = 1 / zoom;
+  const sr = sel && regions.find(r => r.sel === sel.kind);
+  if (sr) out.push(el('rect', { x: sr.box[0], y: sr.box[1], width: sr.box[2], height: sr.box[3], fill: 'none', stroke: acc, 'stroke-width': 1.5 * hz, 'stroke-dasharray': `${f2(4 * hz)} ${f2(3 * hz)}` }));
+  const ag = sel && sel.kind === 'ann' && annGeo.find(g => g.a.id === sel.id);
+  if (ag) {
+    if (ag.a.type !== 'arrow') { const b = ag.box, m = 3 * hz; out.push(el('rect', { x: b[0] - m, y: b[1] - m, width: b[2] + 2 * m, height: b[3] + 2 * m, fill: 'none', stroke: acc, 'stroke-width': hz, 'stroke-dasharray': `${f2(4 * hz)} ${f2(3 * hz)}` })); }
+    const hs = 7 * hz;
+    for (const h of annHandles(ag)) out.push(el('rect', { x: h.x - hs / 2, y: h.y - hs / 2, width: hs, height: hs, fill: '#ffffff', stroke: acc, 'stroke-width': 1.2 * hz }));
+  }
+  return out;
+}
+
+// Mit Subplots ein Raster von Panels, sonst ein Diagramm
+function drawPlot(res, preview) { return facetPanels(res) ? facetPlot(res, preview) : buildPlot(res, preview); }
+// Subplots: jedes Panel ist ein buildPlot mit festen Rändern; gemeinsame Achsen bekommen denselben Bereich, innere Panels keine Zahlen.
+// Titel, Untertitel, Fußnote, Achsentitel und eine Legende außerhalb gibt es nur einmal für die ganze Abbildung.
+function facetPlot(res, preview) {
+  const panels = facetPanels(res), fo = P.facet, n = panels.length;
+  const nc = Math.max(1, Math.min(n, Math.round(fo.cols) || 1)), nr = Math.ceil(n / nc);
+  const cf = ctxF(), W = Math.max(40, Math.round(toPx(S.figW, S.figUnit))), H = Math.max(30, Math.round(toPx(S.figH, S.figUnit)));
+  const keep = {}, setS = o => { for (const k in o) { if (!(k in keep)) keep[k] = S[k]; S[k] = o[k]; } };
+  const allSeries = panels.flatMap(p => p.series);
+  // Legende: jede Reihe einmal (in jedem Panel steht dieselbe), Trendlinien wie im Gesamtbild
+  const byLab = new Map();
+  for (const s of res.series) { const o = byLab.get(s.legend); if (!o || (o.hidden && !s.hidden)) byLab.set(s.legend, s); }
+  const legRes = { ...res, series: res.series.filter(s => byLab.get(s.legend) === s) };
+  const out = [], hits = [], regions = [], notes = [];
+  let probe, built = [], legPanel = -1, legOut = null, geo, annGeo = [], dom = {};
+  const tc = S.textColor, pad = S.fontSize * cf * PT * 0.5, gapF = S.fontSize * cf * PT * 0.4;
+  const editAttr = k => preview ? ` data-edit="${k}"` : '';
+  const lblPt = S.labelSize * cf, labelPad = 4 * PT * cf;
+  const titleOf = (k, auto) => S[k] === '' ? auto : S[k].trim() === '' ? '' : S[k];
+  try {
+    // 1. Ganzes Bild einmal ohne Ausgabe: gemeinsame Achsenbereiche, Achsentitel, Trendlinien-Einträge, Hinweise
+    probe = buildPlot({ ...res, series: allSeries, noAnn: true }, false);
+    notes.push(...probe.notes);
+    if (fo.sharex && probe.doms.x) dom.x = probe.doms.x;
+    if (fo.sharey) { if (probe.doms.y) dom.y = probe.doms.y; if (probe.doms.y2) dom.y2 = probe.doms.y2; }
+    const axX = titleOf('xTitle', probe.axT.x), axY = titleOf('yTitle', probe.axT.y);
+    // Kopf und Fuß der ganzen Abbildung
+    const manual = S.marginMode === 'manual';
+    const centerT = S.titleAlign === 'center';
+    const tBlk = textBlock(S.title, S.titleSize * cf, S.titleBold, false, W - 2 * pad), sBlk = textBlock(S.subtitle, S.fontSize * cf, false, false, W - 2 * pad);
+    const nBlk = textBlock(S.note, Math.max(S.tickSize * 0.9, 6) * cf, false, false, W - 2 * pad);
+    const head = manual ? 0 : (tBlk ? tBlk.h + gapF : 0) + (sBlk ? sBlk.h + gapF : 0);
+    const xTB = axX ? textBlock(axX, lblPt, S.labelBold, false, W) : null, yTB = axY ? textBlock(axY, lblPt, S.labelBold, false, H) : null;
+    const legFont = fontObj(S.legendSize * cf, S.legendBold);
+    const outPos = S.legendPos === 'outR' || S.legendPos === 'outB';
+    if (outPos) {
+      const leg = legendModel(legRes, preview, probe.trendLeg || []);
+      if (leg) legOut = { leg, box: legendLayout(leg, legFont, cf) };
+    } else if (S.legendPos !== 'none') {
+      const last = n - 1, firstLast = (nr - 1) * nc;
+      legPanel = { ul: 0, ur: Math.min(nc, n) - 1, ll: firstLast, lr: last }[S.legendPos] ?? 0;
+    }
+    const rightRes = legOut && S.legendPos === 'outR' ? legOut.box.w + gapF * 2 : 0;
+    const foot = (manual || !nBlk ? 0 : nBlk.h + gapF) + (legOut && S.legendPos === 'outB' ? legOut.box.h + gapF : 0);
+
+    // 2. Ränder: jedes Panel einmal mit automatischen Rändern in Zellgröße; je Seite der größte Rand
+    setS({ title: '', subtitle: '', note: '', xTitle: ' ', yTitle: ' ', transparent: true, legendPos: 'none', figUnit: 'px', marginMode: 'auto' });
+    let mL = 0, mR = 0, mT = 0, mB = 0, rotX = 0, y2 = false;
+    const cw0 = Math.max(60, (W - rightRes) / nc), ch0 = Math.max(50, (H - head - foot) / nr);
+    panels.forEach((p, i) => {
+      setS({ figW: cw0, figH: ch0 });
+      const b = buildPlot({ ...res, series: p.series, dom, idPfx: 'q', noAnn: true }, false);
+      mL = Math.max(mL, b.rect.x0); mR = Math.max(mR, b.W - b.rect.x1); mT = Math.max(mT, b.rect.y0); mB = Math.max(mB, b.H - b.rect.y1);
+      rotX = Math.max(rotX, b.rotX); y2 = y2 || b.useY2;
+    });
+    const gp = Math.max(0, +fo.gap || 0) * PT;
+    const pTitleF = fontObj(lblPt, S.labelBold), pTH = fo.titles ? Math.ceil(pTitleF.px * 1.5) : 0;
+    const tickOut = S.tickDir === 'out' ? S.tickLen * PT * cf : 0;   // Titel nicht in die Tick-Striche des Panels darüber
+    const yW = yTB ? yTB.h + labelPad : 0, xH = xTB ? xTB.h + labelPad : 0;
+    const L0 = manual ? S.mL * PT : mL + yW, R0 = manual ? S.mR * PT : mR, T0 = manual ? S.mT * PT : mT, B0 = manual ? S.mB * PT : mB + xH;
+    const ml = [], mr = [], mt = [], mb = [];
+    for (let c = 0; c < nc; c++) { ml[c] = Math.ceil(c === 0 ? L0 : fo.sharey ? 0 : mL); mr[c] = Math.ceil(c === nc - 1 ? R0 : gp + (y2 ? mR : 0)); }
+    for (let r = 0; r < nr; r++) { mt[r] = Math.ceil((r === 0 ? T0 : gp + (fo.sharex && pTH ? tickOut : 0)) + pTH); mb[r] = Math.ceil(r === nr - 1 ? B0 : fo.sharex ? 0 : mB); }
+    const sum = a => a.reduce((x, y) => x + y, 0);
+    const pw = Math.max(20, Math.floor((W - rightRes - sum(ml) - sum(mr)) / nc));
+    const ph = Math.max(20, Math.floor((H - head - foot - sum(mt) - sum(mb)) / nr));
+    const cx = c => sum(ml.slice(0, c)) + sum(mr.slice(0, c)) + c * pw, cy = r => head + sum(mt.slice(0, r)) + sum(mb.slice(0, r)) + r * ph;
+
+    // 3. Panels zeichnen
+    if (!keep.transparent) out.push(el('rect', { x: 0, y: 0, width: W, height: H, fill: S.bg }));
+    panels.forEach((p, i) => {
+      const r = Math.floor(i / nc), c = i % nc, x0 = cx(c), y0 = cy(r);
+      // Zahlen an der X-Achse, wenn unter dem Panel keines mehr folgt; an der Y-Achse nur in der linken Spalte
+      const hideX = fo.sharex && i + nc < n, hideY = fo.sharey && c > 0;
+      setS({ figW: ml[c] + pw + mr[c], figH: mt[r] + ph + mb[r], marginMode: 'manual', mL: ml[c] / PT, mR: mr[c] / PT, mT: mt[r] / PT, mB: mb[r] / PT,
+        legendPos: i === legPanel ? keep.legendPos : 'none' });
+      const b = buildPlot({ ...res, series: p.series, dom, idPfx: `p${i}_`, noAnn: true, hideX, hideY, rotX, legRes: i === legPanel ? legRes : null }, preview);
+      built.push({ b, x0, y0 });
+      out.push(`<g transform="translate(${f2(x0)} ${f2(y0)})">${b.inner}</g>`);
+      if (fo.titles && p.title) out.push(svgText(x0 + ml[c] + pw / 2, y0 + mt[r] - pTH / 2 + baselineOff(pTitleF), p.title, pTitleF, tc, 'middle'));
+      for (const h of b.hits) hits.push(h.rect ? { ...h, rect: [h.rect[0] + x0, h.rect[1] + y0, h.rect[2], h.rect[3]] } : { ...h, x: h.x + x0, y: h.y + y0 });
+      for (const g of b.regions) regions.push({ ...g, box: [g.box[0] + x0, g.box[1] + y0, g.box[2], g.box[3]] });
+      for (const t of b.notes) if (!notes.includes(t)) notes.push(t);
+    });
+    for (const k in keep) S[k] = keep[k];
+    for (const k in keep) delete keep[k];
+
+    // 4. Gemeinsame Beschriftung: Achsentitel über das ganze Raster, Titel, Fußnote, Legende außen
+    const gx0 = ml[0], gx1 = cx(nc - 1) + ml[nc - 1] + pw, gy0 = cy(0) + mt[0], gy1 = cy(nr - 1) + mt[nr - 1] + ph;
+    if (xTB) {
+      const yb = cy(nr - 1) + mt[nr - 1] + ph + mb[nr - 1] - (manual ? labelPad : pad) - xTB.h;
+      out.push(`<g${editAttr('xTitle')}>${svgBlock(xTB, gx0, gx1 - gx0, yb, 'center', tc)}</g>`);
+    }
+    if (yTB) out.push(`<g${editAttr('yTitle')} transform="translate(${f2(manual ? labelPad : pad)} ${f2(gy1)}) rotate(-90)">${svgBlock(yTB, 0, gy1 - gy0, 0, 'center', tc)}</g>`);
+    let y = pad;
+    const tx0 = centerT ? gx0 : pad, tw0 = centerT ? gx1 - gx0 : W - 2 * pad;
+    if (tBlk) { out.push(`<g${editAttr('title')}>${svgBlock(tBlk, tBlk.w > tw0 ? pad : tx0, tBlk.w > tw0 ? W - 2 * pad : tw0, y, S.titleAlign, tc)}</g>`); y += tBlk.h + gapF; }
+    if (sBlk) out.push(`<g${editAttr('subtitle')}>${svgBlock(sBlk, sBlk.w > tw0 ? pad : tx0, sBlk.w > tw0 ? W - 2 * pad : tw0, y, S.titleAlign, mix(tc, S.bg, 0.25))}</g>`);
+    if (nBlk) out.push(`<g${editAttr('note')}>${svgBlock(nBlk, pad, W - 2 * pad, H - pad - nBlk.h, 'left', mix(tc, S.bg, 0.2))}</g>`);
+    let legRect = null;
+    if (legOut) {
+      const B = legOut.box, lx = S.legendPos === 'outR' ? W - pad - B.w : gx0 + (gx1 - gx0 - B.w) / 2;
+      const ly = S.legendPos === 'outR' ? gy0 : H - pad - (nBlk ? nBlk.h + gapF : 0) - B.h;
+      out.push(drawLegend(legOut.leg, B, lx, ly, legFont, cf, preview));
+      legRect = [lx, ly, B.w, B.h];
+    }
+
+    // 5. Annotationen in Datenkoordinaten des ersten Panels; Bezugslinien (ohne Text) auch in allen anderen
+    const b0 = built[0], g0 = b0.b.geo, ox = b0.x0, oy = b0.y0;
+    const shiftGeo = (g, dx, dy) => ({ W, H, rect: { x0: g.rect.x0 + dx, x1: g.rect.x1 + dx, y0: g.rect.y0 + dy, y1: g.rect.y1 + dy }, xKind: g.xKind, yKind: g.yKind,
+      toFig: (ref, q) => { if (ref === 'fig') return [q[0] * W, q[1] * H]; const [a, b] = g.toFig(ref, q); return [a + dx, b + dy]; },
+      fromFig: (ref, x, yy) => ref === 'fig' ? [x / W, yy / H] : g.fromFig(ref, x - dx, yy - dy) });
+    geo = shiftGeo(g0, ox, oy);
+    for (const a of P.ann) {
+      const r = annotSVG(a, geo, cf, preview); if (!r) continue;
+      out.push(preview ? `<g data-ann="${esc(a.id)}">${r.svg}</g>` : r.svg);
+      annGeo.push({ a, ...r });
+      if ((a.type === 'hline' || a.type === 'vline') && a.ref !== 'fig') for (const q of built.slice(1)) {
+        const rr = annotSVG({ ...a, text: '' }, shiftGeo(q.b.geo, q.x0, q.y0), cf, false); if (rr) out.push(rr.svg);
+      }
+    }
+    if (preview) {
+      const own = [];
+      if (legRect) own.push({ sel: 'legend', box: legRect });
+      if (tBlk || sBlk) own.push({ sel: 'title', box: [pad, pad, W - 2 * pad, (tBlk ? tBlk.h : 0) + (tBlk && sBlk ? gapF : 0) + (sBlk ? sBlk.h : 0)] });
+      if (nBlk) own.push({ sel: 'note', box: [pad, H - pad - nBlk.h, W - 2 * pad, nBlk.h] });
+      regions.unshift(...own);
+      out.push(...selMarks(own, annGeo));
+    }
+    const lp = legPanel >= 0 && built[legPanel] ? built[legPanel] : b0, lr = lp.b.rect;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W * 0.75)}pt" height="${f2(H * 0.75)}pt" viewBox="0 0 ${W} ${H}">` + out.join('') + '</svg>';
+    return { svg, W, H, ox: 0, oy: 0, grown: false, hits, rect: { x0: lr.x0 + lp.x0, x1: lr.x1 + lp.x0, y0: lr.y0 + lp.y0, y1: lr.y1 + lp.y0 }, notes, geo, annGeo, regions,
+      yDom: fo.sharey ? probe.yDom : null, facet: { n, nr, nc } };
+  } finally { for (const k in keep) S[k] = keep[k]; }
 }
 
 /* ---------- Annotationen zeichnen ---------- */
@@ -3359,6 +3552,7 @@ function buildColumnSelects() {
   const colOpts = cols.map(c => opt(c.name, `${plainRich(c.name)}  (${TYPE_NAMES[c.type]})`)).join('');
   $('[data-p="x"]').innerHTML = opt('', '(keine)') + colOpts + (multi ? opt(VAR, VAR_LABEL) : '');
   $$('.grpSel').forEach(s => s.innerHTML = opt('', '(keine)') + colOpts + (multi ? opt(VAR, VAR_LABEL) : ''));
+  $('#facetBy').innerHTML = opt('', 'aus') + opt('@series', 'jede Reihe') + cols.map(c => opt(c.name, plainRich(c.name))).join('');
   $$('.numSel').forEach(s => s.innerHTML = opt('', '(keine)') + cols.filter(c => c.type === 'num').map(c => opt(c.name, c.name)).join(''));
   const box = $('#ys'); box.innerHTML = '';
   for (const c of cols) {
@@ -3411,6 +3605,8 @@ function updateVisibility() {
   show('#rowBins', P.hist.binMode === 'n');
   show('#rowBinW', P.hist.binMode === 'w');
   show('#rowMargins', S.marginMode === 'manual');
+  show('#facetBox', t !== 'heatmap');
+  show('#facetOpts', !!P.facet.by);
   const hc = colByName(P.hue);
   show('#rowHueBins', !!hc && hc.type !== 'cat');
   $('#rowSize').classList.toggle('dis', ['bar', 'area', 'hist', 'box', 'violin', 'heatmap'].includes(t));
@@ -3527,6 +3723,7 @@ function updateSeriesPanel(res) {
     if (OFFSET_TYPES.includes(t) && isLine) c2 += `<label title="Versatz: verschiebt die Reihe senkrecht um diesen Wert (in Einheiten der Y-Achse)">↕<input type="number" step="any" data-s="${k}" data-prop="offset" style="width:64px"></label>`;
     row.innerHTML = `<div class="row" style="margin:2px 0">${hueSeries ? '<span class="handle" draggable="true" title="Ziehen zum Umsortieren">⠿</span>' : ''}` +
       `<input type="checkbox" data-s="${k}" data-prop="visible" title="sichtbar">` +
+      (s.facet != null ? `<span class="facetTag" title="Panel (Subplots nach ${esc(P.facet.by)})">${esc(plainRich(s.facet))}</span>` : '') +
       `<input data-s="${k}" data-prop="label" placeholder="${esc(plainRich(s.label))}" style="flex:1;min-width:60px" title="Name in der Legende">` +
       `<input type="color" data-s="${k}" data-prop="color" title="Farbe"><button class="mini" data-pick="${k}" title="Alle Einstellungen dieser Reihe rechts zeigen">›</button>` +
       `<button class="mini" data-del="${k}" title="Diese Reihe aus den Daten entfernen: ihre Werte werden aus dem Eingabefeld gelöscht (im Hinweis unten rückgängig zu machen). Nur ausblenden: Häkchen links">🗑</button></div>` +
@@ -3783,7 +3980,7 @@ function renderNow() {
   baseCache.clear();
   updateVisibility();
   let res, plot;
-  try { res = pipeline(); plot = buildPlot(res, true); }
+  try { res = pipeline(); plot = drawPlot(res, true); }
   catch (err) { console.error(err); $('#status').textContent = 'Fehler beim Zeichnen: ' + err.message; return; }
   R = { res, plot };
   updateSeriesPanel(res);
@@ -3791,10 +3988,13 @@ function renderNow() {
   const view = $('#view');
   if ($('#fit').checked) {
     const z = clamp(Math.min((view.clientWidth - 64) / plot.W, (view.clientHeight - 64) / plot.H), 0.25, 4);
-    if (Math.abs(z - zoom) > 1e-6) { zoom = z; R.plot = plot = buildPlot(res, true); }   // Griffe und Auswahlrahmen hängen vom Zoom ab
+    if (Math.abs(z - zoom) > 1e-6) { zoom = z; R.plot = plot = drawPlot(res, true); }   // Griffe und Auswahlrahmen hängen vom Zoom ab
     $('#zoom').value = Math.round(zoom * 100); $('#zoomLbl').textContent = Math.round(zoom * 100) + ' %';
   }
   showPlot(plot);
+  const fi = plot.facet, pl = (k, a, b) => k + ' ' + (k === 1 ? a : b);
+  $('#facetInfo').textContent = !P.facet.by ? '' : fi ? `${pl(fi.n, 'Panel', 'Panels')} in ${pl(fi.nr, 'Zeile', 'Zeilen')} × ${pl(fi.nc, 'Spalte', 'Spalten')}`
+    : P.facet.by !== '@series' && !colByName(P.facet.by) ? 'Die Spalte gibt es in diesen Daten nicht.' : 'Keine Panels: keine sichtbaren Reihen.';
   $('#wrap').classList.toggle('checker', S.transparent || S.plotTransparent);
   const u = S.figUnit === 'in' ? 'Zoll' : S.figUnit, sc = (+S.dpi || 300) / 96;
   const st = [plot.grown ? `${r2(fromPx(plot.W, S.figUnit))} × ${r2(fromPx(plot.H, S.figUnit))} ${u} (eingestellt ${r2(S.figW)} × ${r2(S.figH)}, durch die Legende größer)` : `${r2(S.figW)} × ${r2(S.figH)} ${u}`, `PNG ${Math.round(plot.W * sc)} × ${Math.round(plot.H * sc)} px bei ${S.dpi} dpi`,
@@ -3821,7 +4021,7 @@ function redraw() {
 }
 function redrawNow() {
   if (!R) return;
-  try { R.plot = buildPlot(R.res, true); showPlot(R.plot); } catch (err) { console.error(err); }
+  try { R.plot = drawPlot(R.res, true); showPlot(R.plot); } catch (err) { console.error(err); }
   saveSoon();
 }
 window.addEventListener('resize', () => { if ($('#fit').checked) render(); });
@@ -4441,7 +4641,7 @@ $$('[data-p]').forEach(el => {
     if (k === 'fileCols') { P.ys = []; fileHue(true); seriesSig = ''; rebuildData(); }
     if (k === 'err' && v === 'cols' && !P.errCols.hi && !P.errCols.lo) { const g = guessErrCols(D); if (g) P.errCols = g; }
     if (['x', 'hue', 'style', 'size', 'bar.stat', 'bar.mode', 'bar.orient', 'hist.binMode'].includes(k)) buildColumnSelects();
-    if (k === 'bar.order' || k === 'hue' || k === 'style' || k === 'size') seriesSig = '';
+    if (k === 'bar.order' || k === 'hue' || k === 'style' || k === 'size' || k === 'facet.by') seriesSig = '';
     syncUI(); render();
   };
   el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', h);
@@ -4908,7 +5108,7 @@ $('#btnReset').onclick = () => {
 };
 
 /* ---------- Bild-Export: PNG, SVG, PDF, Word ---------- */
-function exportPlot() { renderNow(); return buildPlot(R.res, false); }
+function exportPlot() { renderNow(); return drawPlot(R.res, false); }
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(bytes) { let c = 0xffffffff; for (const b of bytes) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
 function setPngDpi(png, dpi) {
@@ -5062,7 +5262,10 @@ function pythonCode() {
   const res = R ? R.res : pipeline(), sp = res.sp, t = sp.t, m = sp.m;
   const rows = filteredRows(), cf = ctxF();
   const ec = P.err === 'cols' && !sp.countMode && !sp.multi && (P.errCols.hi || P.errCols.lo) && sp.x && (['line', 'linept', 'scatter'].includes(t) || (t === 'bar' && P.bar.mode === 'dodge')) ? P.errCols : null;
-  const used = [...new Set([sp.x !== VAR && sp.x, ...sp.ys, ...['hue', 'style', 'size'].map(k => m[k] !== VAR && m[k]), ...(ec ? [ec.hi, ec.lo] : [])].filter(Boolean))];
+  // Subplots: Raster wie in der Vorschau; fcol = Spalte, nach der aufgeteilt wird (sonst jede Reihe ein Panel)
+  const fpan = facetPanels(res), fo = P.facet, fcol = fpan && fo.by !== '@series' ? fo.by : null;
+  const fnc = fpan ? Math.max(1, Math.min(fpan.length, Math.round(fo.cols) || 1)) : 1, fnr = fpan ? Math.ceil(fpan.length / fnc) : 1;
+  const used = [...new Set([sp.x !== VAR && sp.x, ...sp.ys, ...['hue', 'style', 'size'].map(k => m[k] !== VAR && m[k]), ...(ec ? [ec.hi, ec.lo] : []), fcol].filter(Boolean))];
   const L = ['# Erzeugt mit dem Diagramm-Designer (PlotTransformer)', 'import numpy as np', 'import pandas as pd', 'import matplotlib.pyplot as plt', 'import seaborn as sns', 'from matplotlib.ticker import FuncFormatter', ''];
   if (rows.length > 5000) {
     L.push(`# ${rows.length} Zeilen: Daten bitte als CSV speichern (Spalten: ${used.join(', ')})`, `df = pd.read_csv("daten.csv", sep=";", decimal=",")`);
@@ -5096,7 +5299,10 @@ function pythonCode() {
     if (cf !== 1) L.push(`sns.set_context(${py(S.context)}, rc=${rcStr})`);
   }
   const win = toPx(S.figW, S.figUnit) / 96, hin = toPx(S.figH, S.figUnit) / 96;
-  L.push(`fig, ax = plt.subplots(figsize=(${r2(win)}, ${r2(hin)}), layout="constrained")`, '');
+  if (fpan) {
+    L.push(`fig, axes = plt.subplots(${fnr}, ${fnc}, figsize=(${r2(win)}, ${r2(hin)}), sharex=${fo.sharex ? 'True' : 'False'}, sharey=${fo.sharey ? 'True' : 'False'}, squeeze=False, layout="constrained")`);
+    L.push(`fig.get_layout_engine().set(w_pad=${pyNum(r2(fo.gap / 144))}, h_pad=${pyNum(r2(fo.gap / 144))}, wspace=0, hspace=0)   # Abstand zwischen den Panels: ${pyNum(fo.gap)} pt`, '');
+  } else L.push(`fig, ax = plt.subplots(figsize=(${r2(win)}, ${r2(hin)}), layout="constrained")`, '');
   const X = sp.x ? nm(sp.x) : null, H = m.hue ? nm(m.hue) : null, St = m.style ? nm(m.style) : null, Sz = m.size ? nm(m.size) : null;
   const kw = o => Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => `${k}=${v}`).join(', ');
   const est = P.agg === 'none' ? 'None' : py(P.agg);
@@ -5216,6 +5422,18 @@ function pythonCode() {
     }
     L.push('');
   }
+  // Subplots: das Zeichnen läuft je Panel mit dessen Teil der Daten (df) und dessen Achse (ax)
+  let fStart = -1;
+  if (fpan) {
+    const gcols = [...new Set(Object.keys((res.series[0] || {}).lv || {}).filter(d => m[d]).map(d => nm(m[d])))];
+    const fc = fcol && colByName(fcol);
+    L.push(fcol ? `# Subplots: ein Panel je Wert von ${plainRich(fcol)}` : '# Subplots: jede Reihe in einem eigenen Panel', 'daten = df');
+    if (fcol) L.push(`panels = [(p, daten[daten[${py(fcol)}] == p]) for p in ${fc && fc.type !== 'cat' ? `sorted(daten[${py(fcol)}].dropna().unique())` : `pd.unique(daten[${py(fcol)}].dropna())`}]`);
+    else if (gcols.length) L.push(`panels = list(daten.groupby(${gcols.length === 1 ? py(gcols[0]) : `[${gcols.map(py).join(', ')}]`}, sort=False))`);
+    else L.push('panels = [("", daten)]');
+    L.push('for ax, (titel, df) in zip(axes.flat, panels):');
+    fStart = L.length;
+  }
   if (ec) {
     // Fehlergrenzen stehen in der Tabelle: mit matplotlib zeichnen (yerr), nicht von seaborn schätzen lassen
     const hc = ec.hi || ec.lo, lc = ec.lo || ec.hi;
@@ -5258,12 +5476,29 @@ function pythonCode() {
     L.push(`sns.heatmap(tab, annot=${P.hm.annot ? 'True' : 'False'}, fmt=${py(P.hm.dec >= 0 ? `.${P.hm.dec}f` : '.3g')}, cmap=${py(S.seqPal + (S.seqRev ? '_r' : ''))}, ax=ax)`);
   }
   if (P.trend && TREND_PLOT_TYPES.includes(t) && !res.trendSub) L.push(...trendPy('draw'));
+  const indent = from => { for (let i = from; i < L.length; i++) if (L[i]) L[i] = '    ' + L[i]; };
+  if (fpan) {
+    if (fo.titles) L.push(`ax.set_title(${fcol ? 'str(titel)' : 'titel if not isinstance(titel, tuple) else ", ".join(map(str, titel))'})`);
+    indent(fStart);
+    L.push('for ax in axes.flat[len(panels):]:', '    ax.set_visible(False)   # leere Felder im Raster', 'df = daten');
+  }
   // Achsen
   L.push('');
   const res2 = R ? R.plot : null;
   const tt = k => S[k] && S[k].trim() ? S[k] : null;
   const sets = { title: tt('title') && pyText(S.title.replace(/\*\*|\*|`/g, '')), xlabel: tt('xTitle') && pyText(S.xTitle), ylabel: tt('yTitle') && pyText(S.yTitle) };
   if (S.xTitle === ' ') sets.xlabel = '""'; if (S.yTitle === ' ') sets.ylabel = '""';
+  // Subplots: Titel und Achsentitel einmal für die ganze Abbildung, die Einstellungen danach für jedes Panel
+  let fAx = -1;
+  if (fpan) {
+    if (sets.title) L.push(`fig.suptitle(${sets.title})`);
+    const xl = S.xTitle === ' ' ? null : sets.xlabel || (X && pyText(X)), yl = S.yTitle === ' ' ? null : sets.ylabel || (Y && pyText(Y));
+    if (xl) L.push(`fig.supxlabel(${xl}${S.labelBold ? ', fontweight="bold"' : ''})`);
+    if (yl) L.push(`fig.supylabel(${yl}${S.labelBold ? ', fontweight="bold"' : ''})`);
+    delete sets.title; sets.xlabel = sets.ylabel = '""';
+    L.push('for ax in axes.flat[:len(panels)]:');
+    fAx = L.length;
+  }
   if (S.xScale === 'log' && !sp.xCat) sets.xscale = '"log"';
   if (S.yScale === 'log') sets.yscale = '"log"';
   const lim = (a, b) => (parseUser(a) != null || parseUser(b) != null) ? `(${pyNum(parseUser(a))}, ${pyNum(parseUser(b))})` : null;
@@ -5274,7 +5509,7 @@ function pythonCode() {
     sets.ylim = `(${pyNum(parseUser(S.yMin) ?? +res2.yDom[0].toPrecision(6))}, ${pyNum(parseUser(S.yMax) ?? +res2.yDom[1].toPrecision(6))})`;
   const sk = kw(sets); if (sk) L.push(`ax.set(${sk})`);
   if (S.spines === 'lb') L.push('sns.despine(ax=ax)');
-  if (S.labelBold) L.push('ax.xaxis.label.set_fontweight("bold")', 'ax.yaxis.label.set_fontweight("bold")');
+  if (S.labelBold && !fpan) L.push('ax.xaxis.label.set_fontweight("bold")', 'ax.yaxis.label.set_fontweight("bold")');
   if (S.tickBold) L.push('plt.setp(ax.get_xticklabels() + ax.get_yticklabels(), fontweight="bold")');
   if (S.yTickShow === 'marks') L.push('ax.tick_params(axis="y", which="both", labelleft=False)   # Y-Ticks ohne Zahlen');
   else if (S.yTickShow === 'none') L.push('ax.tick_params(axis="y", which="both", left=False, labelleft=False)   # Y-Ticks ausgeblendet');
@@ -5286,7 +5521,8 @@ function pythonCode() {
   const loc = { best: 'best', ur: 'upper right', ul: 'upper left', lr: 'lower right', ll: 'lower left' }[S.legendPos];
   if (S.legendPos === 'none') L.push('if ax.get_legend(): ax.get_legend().remove()');
   const fr = S.legendFrame ? `frameon=True, framealpha=${S.legendAlpha}, edgecolor=${py(S.legendFrameColor)}` : 'frameon=False';
-  if (S.legendPos === 'outR') L.push(`if ax.get_legend(): sns.move_legend(ax, "center left", bbox_to_anchor=(1, 0.5), ${fr})`);
+  if (fpan && (S.legendPos === 'outR' || S.legendPos === 'outB')) { /* unten: eine Legende für die ganze Abbildung */ }
+  else if (S.legendPos === 'outR') L.push(`if ax.get_legend(): sns.move_legend(ax, "center left", bbox_to_anchor=(1, 0.5), ${fr})`);
   else if (S.legendPos === 'outB') L.push(`if ax.get_legend(): sns.move_legend(ax, "upper center", bbox_to_anchor=(0.5, -0.15), ncol=4, ${fr})`);
   else if (S.legendPos === 'free' && t !== 'heatmap') L.push(`if ax.get_legend(): sns.move_legend(ax, "upper left", bbox_to_anchor=(${r2(S.legendX)}, ${r2(1 - S.legendY)}), borderaxespad=0, ${fr})`);
   else if (loc && t !== 'heatmap') L.push(`if ax.get_legend(): sns.move_legend(ax, ${py(loc)}, ${fr})`);
@@ -5296,6 +5532,17 @@ function pythonCode() {
   const ren = Object.entries(P.legTitles || {}).filter(([d, v]) => v && res.dims[d] && m[d] && m[d] !== VAR);
   if (ren.length && S.legendPos !== 'none' && t !== 'heatmap') L.push('if ax.get_legend():', `    namen = {${ren.map(([d, v]) => `${py(nm(m[d]))}: ${pyText(v.trim())}`).join(', ')}}`,
     '    for txt in [ax.get_legend().get_title(), *ax.get_legend().get_texts()]:', '        txt.set_text(namen.get(txt.get_text(), txt.get_text()))');
+  if (fpan) {
+    indent(fAx);
+    // Legende nur einmal: außen für die ganze Abbildung, sonst im Panel wie in der Vorschau
+    const lp = { ul: 0, ur: Math.min(fnc, fpan.length) - 1, ll: (fnr - 1) * fnc, lr: fpan.length - 1 }[S.legendPos] ?? 0;
+    if (S.legendPos === 'outR' || S.legendPos === 'outB') {
+      L.push('alt = next((a.get_legend() for a in axes.flat if a.get_legend()), None)',
+        `if alt: fig.legend(alt.legend_handles, [t.get_text() for t in alt.get_texts()], title=alt.get_title().get_text() or None, loc=${py(S.legendPos === 'outR' ? 'outside right upper' : 'outside lower center')}${S.legendPos === 'outB' ? ', ncol=4' : ''}, ${fr})`,
+        'for a in axes.flat:', '    if a.get_legend(): a.get_legend().remove()');
+    } else if (S.legendPos !== 'none') L.push('for i, a in enumerate(axes.flat):', `    if i != ${lp} and a.get_legend(): a.get_legend().remove()   # Legende nur in einem Panel`);
+    L.push('ax = axes.flat[0]   # Annotationen im ersten Panel');
+  }
   pyAnnots(L, cf);
   if (S.transparent !== S.plotTransparent) L.push('', S.transparent ? 'fig.patch.set_alpha(0)   # nur die Abbildung durchsichtig' : 'ax.patch.set_alpha(0)   # nur der Plotbereich durchsichtig');
   L.push('', `fig.savefig(${py(safeName() + '.png')}, dpi=${S.dpi}${S.transparent && S.plotTransparent ? ', transparent=True' : ''}${R && R.plot.grown ? ', bbox_inches="tight"' : ''})`, 'plt.show()', '');
@@ -5392,12 +5639,14 @@ function sanitizeP(o) {
     if (v == null) continue;
     if (Array.isArray(d)) { if (Array.isArray(v)) p[k] = k === 'filters' ? v.filter(f => f && typeof f.col === 'string').map(f => ({ col: f.col, op: OPS.some(x => x[0] === f.op) ? f.op : '=', val: String(f.val ?? '') }))
       : k === 'ann' ? v.map(sanitizeAnn).filter(Boolean) : v.filter(x => typeof x === 'string'); }
-    else if (typeof d === 'object') { if (typeof v === 'object') p[k] = ['bar', 'hist', 'box', 'hm', 'errCols', 'norm'].includes(k) ? { ...d, ...Object.fromEntries(Object.entries(v).filter(([kk, vv]) => kk in d && typeof vv === typeof d[kk])) } : v; }
+    else if (typeof d === 'object') { if (typeof v === 'object') p[k] = ['bar', 'hist', 'box', 'hm', 'errCols', 'norm', 'facet'].includes(k) ? { ...d, ...Object.fromEntries(Object.entries(v).filter(([kk, vv]) => kk in d && typeof vv === typeof d[kk])) } : v; }
     else if (typeof v === typeof d) p[k] = v;
   }
   if (!TYPE_INFO[p.type]) p.type = 'line';
   if (!['merge', 'separate'].includes(p.fileCols)) p.fileCols = 'merge';
   if (!NORM_MODES.includes(p.norm.mode)) p.norm.mode = 'none';
+  p.facet.cols = isFinite(p.facet.cols) ? Math.max(1, Math.min(12, Math.round(p.facet.cols))) : 1;
+  p.facet.gap = isFinite(p.facet.gap) ? Math.max(0, Math.min(144, p.facet.gap)) : 6;
   const rs = p.refSub;
   p.refSub = rs && typeof rs === 'object' && !Array.isArray(rs) ? Object.fromEntries(Object.entries(rs)
     .filter(([k, v]) => v && typeof v.ref === 'string' && v.ref && v.ref !== k)

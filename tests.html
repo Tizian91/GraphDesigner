@@ -687,6 +687,40 @@ document.getElementById('app').onload = async () => {
     check('Filter-Liste folgt dem Ersetzen', [ev(`P.filters[0].val`), ev(`filteredRows()`)], ['A; Bneu', [0, 1]]);
     check('Filter-Operator im Projekt geprüft', ev(`sanitizeP({filters:[{col:'a',op:'in',val:'x;y'},{col:'b',op:'quatsch',val:'1'}]}).filters.map(f => f.op)`), ['in', '=']);
     ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
+    // Subplots: Panels je Wert einer Spalte oder je Reihe, Raster, gemeinsame Achsen
+    {
+      let t = 'Probe\tE\tA\tB';
+      for (const [p, k] of [['20', 1], ['5', 2], ['10', 3]]) for (let e = 0; e <= 4; e++) t += `\n${p}\t${e}\t${k * e}\t${10 + k}`;
+      const fres = load(t, `Object.assign(P,{type:'line',x:'E',ys:['A','B']});P.facet={by:'Probe',cols:2,sharex:true,sharey:true,gap:0,titles:false};`);
+      check('Subplots: Panels nach Zahlenwert sortiert', fres.facets, ['5', '10', '20']);
+      check('Subplots: Wert der Spalte im Schlüssel, nicht im Namen', [fres.series[0].key, fres.series[0].label, fres.series[0].facet], ['A | 5', 'A', '5']);
+      check('Subplots: dieselbe Reihe in allen Panels gleich gestrichelt', [...new Set(fres.series.filter(s => s.label === 'B').map(s => s.look.dash))].length, 1);
+      ev(`renderNow()`);
+      check('Subplots: 3 Panels in 2 Zeilen × 2 Spalten', ev(`R.plot.facet`), { n: 3, nr: 2, nc: 2 });
+      check('Subplots: Hinweis unter den Einstellungen', ev(`$('#facetInfo').textContent`), '3 Panels in 2 Zeilen × 2 Spalten');
+      const boxes = ev(`R.plot.regions.filter(r => r.sel === 'plot').map(r => r.box.map(v => Math.round(v * 100) / 100))`);
+      check('Subplots: alle Plotbereiche gleich groß', [...new Set(boxes.map(b => b[2] + 'x' + b[3]))].length, 1);
+      check('Subplots: Abstand 0 und gemeinsame Achsen → Panels stoßen aneinander', [boxes[0][0] + boxes[0][2] === boxes[1][0], boxes[0][1] + boxes[0][3] === boxes[2][1]], [true, true]);
+      const svg = ev(`exportPlot().svg`), ids = [...svg.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+      check('Subplots: IDs im SVG eindeutig', ids.length > 0 && new Set(ids).size === ids.length, true);
+      check('Subplots: Legende einmal je Reihe', [(svg.match(/>A<\/text>/g) || []).length, (svg.match(/>B<\/text>/g) || []).length], [1, 1]);
+      check('Subplots: Trefferflächen aus allen Panels', ev(`new Set(R.plot.hits.map(h => h.sk)).size`), 6);
+      const py = ev(`pythonCode()`);
+      check('Subplots: Python mit plt.subplots und Schleife je Panel', [py.includes('fig, axes = plt.subplots(2, 2, figsize='), py.includes('sharex=True, sharey=True, squeeze=False'),
+        py.includes('panels = [(p, daten[daten["Probe"] == p]) for p in sorted(daten["Probe"].dropna().unique())]'), py.includes('for ax, (titel, df) in zip(axes.flat, panels):\n    sns.lineplot(')], [true, true, true, true]);
+      ev(`P.facet.sharey=false;P.facet.gap=10;renderNow()`);
+      const b2 = ev(`R.plot.regions.filter(r => r.sel === 'plot').map(r => r.box)`);
+      check('Subplots: eigene Y-Achse je Panel → Platz für die Zahlen dazwischen', b2[1][0] - (b2[0][0] + b2[0][2]) > 10 * 96 / 72, true);
+      ev(`P.facet={by:'@series',cols:1,sharex:true,sharey:true,gap:6,titles:true};P.series={B:{hidden:true}};seriesSig='';renderNow()`);
+      check('Subplots je Reihe: ausgeblendete Reihe ohne Panel', ev(`R.plot.facet`), { n: 1, nr: 1, nc: 1 });
+      ev(`P.series={};seriesSig='';renderNow()`);
+      check('Subplots je Reihe: zwei Panels untereinander', ev(`R.plot.facet`), { n: 2, nr: 2, nc: 1 });
+      check('Subplots je Reihe: Python gruppiert nach den Reihen', ev(`pythonCode()`).includes('panels = list(daten.groupby("Variable", sort=False))'), true);
+      ev(`P.facet.by='';renderNow()`);
+      check('Subplots aus: ein Diagramm', ev(`R.plot.facet`), undefined);
+      check('Subplots im Projekt geprüft', ev(`(p => [p.facet.cols, p.facet.gap, p.facet.by, p.facet.sharex])(sanitizeP({facet:{by:'X',cols:40,gap:-3,sharex:'ja'}}))`), [12, 0, 'X', true]);
+      ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
+    }
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));
     check('Excel: zwei Tabellenblätter', ev('wb.SheetNames'), ['Temperatur', 'Niederschlag']);
