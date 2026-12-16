@@ -376,6 +376,14 @@ document.getElementById('app').onload = async () => {
       check('Log-Achsen, Neu: zeichnet ohne Fehler', ev(`[S.yScale, $('#status').textContent.includes('Fehler')]`), ['log', false]);
       ev(`S=JSON.parse(${JSON.stringify(s0)});P=JSON.parse(${JSON.stringify(p0)})`);
     }
+    // Rechte Y-Achse: Titel in derselben Leserichtung wie links (von unten nach oben), rechts neben den Zahlen und im Bild
+    ev(`S={...DEF};P=freshP();sel=null;seriesSig='';$('#src').value=${JSON.stringify(await text('samples/messreihe.csv'))};parseSrc();
+      Object.assign(P,{type:'line',x:'Zeit [s]',ys:['Sensor A','Sensor B']});renderNow();P.series[R.res.series[1].key]={axis:'y2'};S.y2Title='Rechts';renderNow();`);
+    {
+      const m = ev(`(() => { const m = R.plot.svg.match(/data-edit="y2Title" transform="translate\\(([\\d.]+) ([\\d.]+)\\) rotate\\((-?\\d+)\\)/); return m && [+m[1], +m[3]]; })()`);
+      check('Rechte Y-Achse: Titel wie links gedreht', m && m[1], -90);
+      check('Rechte Y-Achse: Titel rechts vom Diagramm und im Bild', ev(`(() => { const x1 = R.plot.regions.find(r => r.sel === 'y2').box[0], cx = ${m ? m[0] : 0}; return [cx > x1 + 10, cx + 8 < R.plot.W]; })()`), [true, true]);
+    }
     // Annotationen: Pfeilspitzen, Export ohne Griffe, Projektdatei, Python
     ev(`S={...DEF};P=freshP();sel=null;seriesSig='';$('#src').value=${JSON.stringify(await text('samples/messreihe.csv'))};parseSrc();
       Object.assign(P,{type:'line',x:'Zeit [s]',ys:['Sensor A']});renderNow();`);

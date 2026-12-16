@@ -2822,8 +2822,9 @@ function buildPlot(res, preview) {
     out.push(`<g${editAttr('yTitle')} transform="translate(${f2(cx)} ${f2(rect.y1)}) rotate(-90)">${svgBlock(yTB, 0, ph, 0, 'center', tc)}</g>`);
   }
   if (useY2 && y2TB) {
-    const cx = rect.x1 + sideW(AX.y2, y2Show, y2Out) + labelPad + y2TB.h;
-    out.push(`<g${editAttr('y2Title')} transform="translate(${f2(cx)} ${f2(rect.y0)}) rotate(90)">${svgBlock(y2TB, 0, ph, 0, 'center', tc)}</g>`);
+    // Gleiche Leserichtung wie links (von unten nach oben, wie matplotlib), die Zeile beginnt direkt neben den Zahlen
+    const cx = rect.x1 + sideW(AX.y2, y2Show, y2Out) + labelPad;
+    out.push(`<g${editAttr('y2Title')} transform="translate(${f2(cx)} ${f2(rect.y1)}) rotate(-90)">${svgBlock(y2TB, 0, ph, 0, 'center', tc)}</g>`);
   }
 
   // Farbleiste
