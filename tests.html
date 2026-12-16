@@ -364,6 +364,18 @@ document.getElementById('app').onload = async () => {
     check('Achse: Umkehrfunktion linear', axInv({ kind: 'lin', d0: 2, d1: 12 }, 7.5), 7.5);
     check('Achse: Umkehrfunktion logarithmisch', axInv({ kind: 'log', d0: 1, d1: 1000 }, 42), 42);
     check('Achse: Umkehrfunktion Kategorien (umgekehrt)', axInv({ kind: 'cat', cats: ['a', 'b', 'c'], d0: -0.5, d1: 2.5, rev: true }, 2), 2);
+    // Log-Achse ohne positive Werte: früher Endlosschleife (Bereich ab 0 → unendlich viele Dekaden), z. B. bei „Neu“,
+    // einem Filter ohne Treffer oder abgewählten Reihen, während der Stil logarithmisch ist
+    check('Log-Achse: Bereich ab 0 wird abgefangen', ev(`(() => { const a = makeAxis({ kind: 'log', len: 300, tickPt: 10, d0: 0, d1: 5 }); return [a.d0 > 0, a.ticks.length > 0]; })()`), [true, true]);
+    check('Log-Achse ohne Werte: Bereich positiv', ev(`domainOf([], { log: true }).every(v => v > 0)`), true);
+    {
+      const s0 = ev('JSON.stringify(S)'), p0 = ev('JSON.stringify(P)');
+      ev(`S.yScale='log';S.xScale='log';P.filters=[{col:D.cols[0].name,op:'=',val:'gibt es nicht'}];$('#status').textContent='';renderNow()`);
+      check('Log-Achsen, Filter ohne Treffer: zeichnet ohne Fehler', ev(`$('#status').textContent.includes('Fehler')`), false);
+      ev(`newProject(false)`);
+      check('Log-Achsen, Neu: zeichnet ohne Fehler', ev(`[S.yScale, $('#status').textContent.includes('Fehler')]`), ['log', false]);
+      ev(`S=JSON.parse(${JSON.stringify(s0)});P=JSON.parse(${JSON.stringify(p0)})`);
+    }
     // Annotationen: Pfeilspitzen, Export ohne Griffe, Projektdatei, Python
     ev(`S={...DEF};P=freshP();sel=null;seriesSig='';$('#src').value=${JSON.stringify(await text('samples/messreihe.csv'))};parseSrc();
       Object.assign(P,{type:'line',x:'Zeit [s]',ys:['Sensor A']});renderNow();`);

@@ -2098,7 +2098,8 @@ function parseUser(str, kind) {
 function domainOf(vals, o) {
   let v = vals.filter(x => x != null && isFinite(x) && (!o.log || x > 0));
   if (o.sticky != null && (!o.log || o.sticky > 0)) v.push(o.sticky);
-  let lo = v.length ? minOf(v) : 0, hi = v.length ? maxOf(v) : 1;
+  // Ohne Werte: Standardbereich (logarithmisch 1 … 10, sonst 0 … 1, auf der Log-Achse ginge 0 nicht)
+  let lo = v.length ? minOf(v) : o.log ? 1 : 0, hi = v.length ? maxOf(v) : o.log ? 10 : 1;
   const T = o.log ? Math.log10 : x => x, U = o.log ? x => 10 ** x : x => x;
   let a = T(lo), b = T(hi);
   if (!(b > a)) { const d = o.log ? 0.5 : (Math.abs(a) * 0.05 || 0.5); a -= d; b += d; }
@@ -2177,6 +2178,10 @@ function makeAxis(o) {
     return ax;
   }
   if (o.kind === 'log') {
+    // Absicherung: ein Bereich mit 0, negativen oder unendlichen Grenzen ergäbe unendlich viele Dekaden (Endlosschleife)
+    if (!(o.d0 > 0 && isFinite(o.d0))) o.d0 = o.d1 > 0 && isFinite(o.d1) ? o.d1 / 10 : 1;
+    if (!(o.d1 > o.d0 && isFinite(o.d1))) o.d1 = o.d0 * 10;
+    ax.d0 = o.d0; ax.d1 = o.d1;
     const l0 = Math.log10(o.d0), l1 = Math.log10(o.d1);
     ax.f = v => v > 0 ? (Math.log10(v) - l0) / (l1 - l0) : -1;
     ax.inv = fr => 10 ** (l0 + fr * (l1 - l0));
