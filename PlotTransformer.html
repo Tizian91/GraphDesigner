@@ -211,6 +211,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     <div class="row" id="rowHueBins"><span>Numerisch: in Klassen einteilen (0 = fortlaufend)</span><input type="number" min="0" max="12" data-p="hueBins"></div>
     <div class="row"><span>Stil (style)</span><select data-p="style" class="grpSel"></select></div>
     <div class="row" id="rowSize"><span>Größe (size)</span><select data-p="size" class="grpSel"></select></div>
+    <div class="row" id="rowCatSpread"><span title="Bei Text auf der X-Achse liegen Punkte derselben Kategorie übereinander. Nebeneinander: jede Reihe bekommt einen festen Platz in der Kategorie. Streuen: jeder Punkt wird zufällig seitlich verschoben – bei jedem Zeichnen gleich.">Punkte an einer Kategorie</span><select data-p="catSpread"><option value="none">übereinander</option><option value="dodge">Reihen nebeneinander</option><option value="jitter">zufällig streuen</option><option value="both">nebeneinander + streuen</option></select><input type="number" min="0.05" max="1" step="0.05" data-p="catWidth" style="width:60px" title="Genutzte Breite je Kategorie (1 = bis zur Nachbarkategorie)"></div>
     <div id="facetBox">
       <div class="sub" title="Mehrere kleine Diagramme in einem Raster statt aller Reihen in einem: jede Reihe für sich oder ein Panel je Wert einer Spalte (z. B. je Probe). Farben, Stile und Legende gelten für alle Panels gemeinsam.">Subplots</div>
       <div class="row"><span>Subplots nach</span><select data-p="facet.by" id="facetBy"></select></div>
@@ -677,6 +678,9 @@ const SIZES = [['Einspaltig 8,5 cm', 8.5, 6], ['Zweispaltig 17 cm', 17, 10], ['F
 const freshP = () => ({
   type: 'line', x: '', ys: [], hue: '', style: '', size: '', hueBins: 0, useHeader: true, hdrRow: 0, hdrRows: 1,
   agg: 'mean', err: 'none', errStyle: 'band', sortX: true, connectGaps: false, trend: false, trendEq: true,
+  // Punkte an einer Kategorie (Linie/Punkte mit kategorischer X-Achse): 'none' übereinander, 'dodge' Reihen nebeneinander,
+  // 'jitter' zufällig gestreut (fester Zufall, bei jedem Zeichnen gleich), 'both' beides; catWidth = genutzte Breite je Kategorie (0…1)
+  catSpread: 'none', catWidth: 0.6,
   // Trendlinie: Modell (TREND_TYPES), Grad beim Polynom, Anpassung zwischen trendLo und trendHi (leer = offen), gezeichnet über TREND_DRAW
   trendType: 'lin', trendDeg: 2, trendLo: '', trendHi: '', trendDraw: 'fit',
   trendDLo: '', trendDHi: '',                    // bei trendDraw 'range': gezeichnet von … bis (leer = Ende der Reihe)
@@ -1544,6 +1548,7 @@ function pipeline() {
   if (trendSubOn(sp)) subtractTrend(out, sp);   // Untergrund zuerst, dann normieren (z. B. Netto-Kante auf 1)
   if (P.norm.mode !== 'none' && NORM_TYPES.includes(t) && !sp.countMode) normalizeSeries(out, sp);
   if (refSubOn(sp)) subtractRef(out, sp);        // erst normieren, dann Referenz abziehen (beide auf demselben Maßstab)
+  spreadCats(out, sp);                             // Punkte an einer Kategorie nebeneinander / gestreut
 
   // Histogramm: gemeinsame Klassen für alle Gruppen
   if (t === 'hist') {
@@ -1824,6 +1829,23 @@ function normRangeText(sp, lo, hi) {
 }
 
 // Ist eine Reihe ausgeblendet (selbst oder über eine ihrer Stufen)?
+// Punkte an einer Kategorie nebeneinander und/oder gestreut, damit sie sich nicht verdecken (nur Linie/Punkte, X-Achse mit Text)
+const CAT_SPREAD = ['none', 'dodge', 'jitter', 'both'], CAT_SPREAD_TYPES = ['line', 'scatter', 'linept'];
+const catSpreadOn = sp => P.catSpread !== 'none' && sp.xCat && CAT_SPREAD_TYPES.includes(sp.t) && !sp.countMode;
+const strSeed = str => { let h = 2166136261; for (const ch of String(str)) h = Math.imul(h ^ ch.codePointAt(0), 16777619); return h >>> 0; };
+// Verschiebt die X-Position (p.x, Versatz in p.dx). Nebeneinander: die sichtbaren Reihen eines Panels teilen sich die Breite.
+// Die Streuung hängt nur von der Reihe und der Lage des Punkts ab, sie bleibt bei jedem Zeichnen gleich.
+function spreadCats(out, sp) {
+  if (!catSpreadOn(sp)) return;
+  const W = P.catWidth, dodge = P.catSpread !== 'jitter', jit = P.catSpread !== 'dodge', groups = new Map();
+  for (const s of out.series) if (!isHidden(s)) { const g = P.facet.by === '@series' ? s.key : s.facet ?? ''; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(s); }
+  for (const ss of groups.values()) ss.forEach((s, i) => {
+    const slot = dodge ? W / ss.length : W, c = dodge ? -W / 2 + slot * (i + 0.5) : 0, amp = jit ? slot * (dodge ? 0.8 : 1) : 0;
+    const r = jit ? rng(strSeed(s.key)).u : null;
+    for (const p of s.pts) { p.dx = c + (jit ? (r() - 0.5) * amp : 0); p.x += p.dx; }
+    s.spread = { c, amp };
+  });
+}
 function isHidden(s) {
   if ((P.series[s.key] || {}).hidden) return true;
   return Object.entries(s.lv || {}).some(([d, l]) => ((P.levels[d] || {})[l] || {}).hidden);
@@ -2421,7 +2443,7 @@ function buildPlot(res, preview) {
     roles = { x: valAxis(vVals.y, 'x', sticky.y), y: catAxis(true), xTitle: valTitle, yTitle: catTitle };
   } else if (TYPE_INFO[t].cat || sp.xCat) {
     const ca = catAxis(false);
-    if (!TYPE_INFO[t].cat) { const m = nCat > 1 ? 0.05 * (nCat - 1) : 0.5; ca.d0 = -m; ca.d1 = nCat - 1 + m; }
+    if (!TYPE_INFO[t].cat) { const m = Math.max(nCat > 1 ? 0.05 * (nCat - 1) : 0.5, catSpreadOn(sp) ? P.catWidth / 2 + 0.1 : 0); ca.d0 = -m; ca.d1 = nCat - 1 + m; }
     roles = { x: ca, y: valAxis(vVals.y, 'y', sticky.y), xTitle: catTitle, yTitle: valTitle };
   } else {
     const log = S.xScale === 'log' && xKind !== 'date';
@@ -3600,6 +3622,7 @@ function updateVisibility() {
   show('#hmBox', t === 'heatmap');
   show('#statBox', !['hist', 'box', 'violin'].includes(t) && !(t === 'bar' && P.bar.stat !== 'value'));
   show('#rowLineOpts', xy);
+  { const sp = D.cols.length ? spec() : null; show('#rowCatSpread', !!sp && sp.xCat && CAT_SPREAD_TYPES.includes(t)); $('[data-p="catWidth"]').hidden = P.catSpread === 'none'; }
   show('#trendBox', TREND_PLOT_TYPES.includes(t));
   show('#trendOpts', P.trend);
   show('#rowTrendDraw', !P.trendSub);
@@ -5471,6 +5494,26 @@ function pythonCode() {
     }
     L.push('');
   }
+  // Punkte an einer Kategorie: X als Zahl (Position der Kategorie) plus Versatz der Reihe bzw. Streuung
+  let Xp = X;
+  const spr = catSpreadOn(sp) && X ? res.series.filter(s => s.spread && !s.hidden) : [];
+  if (spr.length) {
+    Xp = '_x';
+    L.push(`# Punkte an einer Kategorie ${{ dodge: 'nebeneinander', jitter: 'gestreut', both: 'nebeneinander und gestreut' }[P.catSpread]}: X als Position der Kategorie plus Versatz`,
+      `kategorien = [${res.cats.map(py).join(', ')}]`, `df["_x"] = df[${py(X)}].map({k: i for i, k in enumerate(kategorien)}).astype(float)`);
+    const shift = spr.filter(s => s.spread.c);
+    for (const s of shift) { const mask = maskOf(s); L.push(mask ? `df.loc[${mask}, "_x"] += ${pyNum(r12(s.spread.c))}   # ${plainRich(s.legend)}` : `# Versatz ${pyNum(r12(s.spread.c))} für ${plainRich(s.legend)} bitte von Hand ergänzen`); }
+    const amp = spr[0].spread.amp;
+    if (amp) {
+      if (P.agg === 'none') L.push(`df["_x"] += np.random.default_rng(0).uniform(${pyNum(r12(-amp / 2))}, ${pyNum(r12(amp / 2))}, len(df))   # Streuung (anderer Zufall als in der Vorschau)`);
+      else {
+        const gk = [X, H, St].filter((v, i, a) => v && a.indexOf(v) === i).map(py).join(', ');
+        L.push(`nr = df.groupby([${gk}], sort=False).ngroup()   # je Punkt (Kategorie und Reihe) eine Streuung`,
+          `df["_x"] += np.random.default_rng(0).uniform(${pyNum(r12(-amp / 2))}, ${pyNum(r12(amp / 2))}, nr.max() + 1)[nr]   # anderer Zufall als in der Vorschau`);
+      }
+    }
+    L.push('');
+  }
   // Subplots: das Zeichnen läuft je Panel mit dessen Teil der Daten (df) und dessen Achse (ax)
   let fStart = -1;
   if (fpan) {
@@ -5505,13 +5548,13 @@ function pythonCode() {
     } else {
       const fmt = t === 'scatter' ? 'o' : t === 'linept' ? 'o-' : '-';
       L.push(`for name, g in (df.groupby(${py(H)}, sort=False) if ${H ? 'True' : 'False'} else [(${py(Y)}, df)]):`,
-        `    g = g.sort_values(${py(X)})`,
-        `    ax.errorbar(g[${py(X)}], g[${py(Y)}], yerr=[g[${py(Y)}] - g["_lo"], g["_hi"] - g[${py(Y)}]], fmt=${py(fmt)}, capsize=3, label=name)`);
+        `    g = g.sort_values(${py(Xp)})`,
+        `    ax.errorbar(g[${py(Xp)}], g[${py(Y)}], yerr=[g[${py(Y)}] - g["_lo"], g["_hi"] - g[${py(Y)}]], fmt=${py(fmt)}, capsize=3, label=name)`);
       if (H) L.push(`ax.legend(title=${py(H)})`);
       L.push(`ax.set(xlabel=${py(X)}, ylabel=${py(Y)})`);
     }
-  } else if (t === 'line' || t === 'linept') L.push(`sns.lineplot(${kw({ ...common, x: py(X), y: py(Y), style: St && py(St), size: Sz && py(Sz), estimator: est, errorbar: eb, err_style: py(P.errStyle), sort: P.sortX ? 'True' : 'False', markers: t === 'linept' && St ? 'True' : null, marker: t === 'linept' && !St ? '"o"' : null, ax: 'ax' })})`);
-  else if (t === 'scatter') L.push(`sns.scatterplot(${kw({ ...common, x: py(X), y: py(Y), style: St && py(St), size: Sz && py(Sz), sizes: Sz ? `(${r2(S.sizeMin ** 2)}, ${r2(S.sizeMax ** 2)})` : null, ax: 'ax' })})`);
+  } else if (t === 'line' || t === 'linept') L.push(`sns.lineplot(${kw({ ...common, x: py(Xp), y: py(Y), style: St && py(St), size: Sz && py(Sz), estimator: est, errorbar: eb, err_style: py(P.errStyle), sort: P.sortX ? 'True' : 'False', markers: t === 'linept' && St ? 'True' : null, marker: t === 'linept' && !St ? '"o"' : null, ax: 'ax' })})`);
+  else if (t === 'scatter') L.push(`sns.scatterplot(${kw({ ...common, x: py(Xp), y: py(Y), style: St && py(St), size: Sz && py(Sz), sizes: Sz ? `(${r2(S.sizeMin ** 2)}, ${r2(S.sizeMax ** 2)})` : null, ax: 'ax' })})`);
   else if (t === 'bar' && sp.countMode) L.push(`sns.countplot(${kw({ ...common, [horiz ? 'y' : 'x']: X ? py(X) : null, order, stat: py(P.bar.stat), ax: 'ax' })})`);
   else if (t === 'bar' && P.bar.mode !== 'dodge') {
     L.push(`tab = df.pivot_table(index=${py(X)}, columns=${H ? py(H) : 'None'}, values=${py(Y)}, aggfunc=${py(P.agg === 'none' ? 'mean' : P.agg)}, sort=False)`);
@@ -5531,6 +5574,7 @@ function pythonCode() {
     if (order) L.push(`tab = tab.reindex(${order})`);
     L.push(`sns.heatmap(tab, annot=${P.hm.annot ? 'True' : 'False'}, fmt=${py(P.hm.dec >= 0 ? `.${P.hm.dec}f` : '.3g')}, cmap=${py(S.seqPal + (S.seqRev ? '_r' : ''))}, ax=ax)`);
   }
+  if (Xp !== X) L.push('ax.set_xticks(range(len(kategorien)), kategorien)', `ax.set_xlabel(${py(X)})`);
   if (P.trend && TREND_PLOT_TYPES.includes(t) && !res.trendSub) L.push(...trendPy('draw'));
   const indent = from => { for (let i = from; i < L.length; i++) if (L[i]) L[i] = '    ' + L[i]; };
   if (fpan) {
@@ -5713,6 +5757,8 @@ function sanitizeP(o) {
   }
   if (!TYPE_INFO[p.type]) p.type = 'line';
   if (!['merge', 'separate'].includes(p.fileCols)) p.fileCols = 'merge';
+  if (!CAT_SPREAD.includes(p.catSpread)) p.catSpread = 'none';
+  p.catWidth = isFinite(p.catWidth) ? Math.max(0.05, Math.min(1, p.catWidth)) : 0.6;
   if (!NORM_MODES.includes(p.norm.mode)) p.norm.mode = 'none';
   p.facet.cols = isFinite(p.facet.cols) ? Math.max(1, Math.min(12, Math.round(p.facet.cols))) : 1;
   p.facet.gap = isFinite(p.facet.gap) ? Math.max(0, Math.min(144, p.facet.gap)) : 6;

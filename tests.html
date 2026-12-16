@@ -755,6 +755,35 @@ document.getElementById('app').onload = async () => {
       check('Subplots im Projekt geprüft', ev(`(p => [p.facet.cols, p.facet.gap, p.facet.by, p.facet.sharex])(sanitizeP({facet:{by:'X',cols:40,gap:-3,sharex:'ja'}}))`), [12, 0, 'X', true]);
       ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     }
+    // Punkte an einer Kategorie: Reihen nebeneinander, zufällig gestreut (fest), beides
+    {
+      const rows = ['Probe\tGruppe\tWert'];
+      for (const g of ['A', 'B', 'C']) for (const p of ['N/S', 'S/Mo']) for (let k = 0; k < 4; k++) rows.push(`${p}\t${g}\t${(g.charCodeAt(0) - 64) + k * 0.1}`);
+      load(rows.join('\n'), `Object.assign(P,{type:'scatter',x:'Probe',ys:['Wert'],hue:'Gruppe',agg:'none'});`);
+      const xs = () => ev(`pipeline().series.map(s => s.pts.map(p => r12(p.x)))`);
+      check('Kategorien: ohne Einstellung übereinander', xs()[0], [0, 0, 0, 0, 1, 1, 1, 1]);
+      ev(`P.catSpread='dodge';P.catWidth=0.6`);
+      check('Kategorien nebeneinander: fester Platz je Reihe', xs().map(a => a[0]), [-0.2, 0, 0.2]);
+      check('Kategorien nebeneinander: in jeder Kategorie gleich', xs()[2].slice(4), [1.2, 1.2, 1.2, 1.2]);
+      ev(`renderNow()`);
+      check('Kategorien nebeneinander: alle Punkte im Diagramm', ev(`(() => { const r = R.plot.rect, h = R.plot.hits.filter(h => h.x != null); return h.length === 24 && h.every(p => p.x > r.x0 + 3 && p.x < r.x1 - 3); })()`), true);
+      const py = ev('pythonCode()');
+      check('Python: Kategorien als Position plus Versatz', [py.includes('df["_x"] = df["Probe"].map({k: i for i, k in enumerate(kategorien)}).astype(float)'),
+        py.includes('df.loc[(df["Gruppe"] == "A"), "_x"] += -0.2'), py.includes('x="_x"'), py.includes('ax.set_xticks(range(len(kategorien)), kategorien)')], [true, true, true, true]);
+      ev(`P.series[pipeline().series[1].key]={hidden:true}`);
+      check('Kategorien nebeneinander: ausgeblendete Reihe ohne Platz', (a => [a[0][0], a[2][0]])(xs()), [-0.15, 0.15]);
+      ev(`P.series={};P.catSpread='jitter'`);
+      const j1 = xs(), j2 = xs(), d = j1.flat().map((x, i) => x - Math.round(x));
+      check('Kategorien gestreut: bei jedem Zeichnen gleich', JSON.stringify(j1) === JSON.stringify(j2), true);
+      check('Kategorien gestreut: innerhalb der Breite und verschieden', [d.every(v => Math.abs(v) <= 0.3), new Set(d).size > 20], [true, true]);
+      check('Python: Streuung', ev('renderNow(), pythonCode()').includes('df["_x"] += np.random.default_rng(0).uniform(-0.3, 0.3, len(df))'), true);
+      ev(`P.catSpread='both'`);
+      check('Kategorien nebeneinander + gestreut: um den Platz der Reihe', xs().map(a => a.slice(0, 4).every(x => Math.abs(x) <= 0.3)).concat(xs()[0].slice(0, 4).every(x => Math.abs(x + 0.2) <= 0.08 + 1e-9)), [true, true, true, true]);
+      ev(`P.type='bar';P.catSpread='dodge'`);
+      check('Kategorien: Balken unberührt', ev(`pipeline().series[0].pts.every(p => p.dx == null)`), true);
+      check('Kategorien im Projekt geprüft', ev(`(p => [p.catSpread, p.catWidth])(sanitizeP({catSpread:'quer',catWidth:5}))`), ['none', 1]);
+      ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
+    }
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));
     check('Excel: zwei Tabellenblätter', ev('wb.SheetNames'), ['Temperatur', 'Niederschlag']);
