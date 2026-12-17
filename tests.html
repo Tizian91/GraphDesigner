@@ -208,6 +208,21 @@ document.getElementById('app').onload = async () => {
     ev(`P.hdrRow = 2; rebuildData()`);
     check('Kopfzeile von Hand: Zeile 2', ev(`D.cols.map(c => c.name)`), ['ROI', 'dünn', 'dünn (2)']);   // die beiden „ROI“-Spalten sind gleich
     ev(`P.hdrRow = 0; rebuildData()`);
+    // Kopfzeile aus zwei Zeilen (pandas mit MultiIndex, Indexname in eigener Zeile; führender Tabulator beim Kopieren verloren)
+    const multi = "MODULUS GPa\tMODULUS GPa\tH/E*\tH/E*\n\tmean\tstd\tmean\tstd\n('Sample', '')\t\t\t\t\n82 NS 50 SCCM P5\t73.41\t4.876\t0.06053\t0.002561\n83 NS 0 SCCM P5\t80.2\t3.1\t0.058\t0.0021";
+    ev(`S={...DEF};P=freshP();seriesSig='';$('#src').value=${JSON.stringify(multi)};tIdx=0;parseSrc()`);
+    check('Eine Kopfzeile: Indexzeile wird zur Datenzeile', ev(`D.n`), 4);
+    ev(`P.hdrRows = 2; rebuildData()`);
+    check('Kopfzeile aus 2 Zeilen verbunden', ev(`[D.cols.map(c => c.name), D.n, D.cols.map(c => c.type)]`),
+      [['Sample', 'MODULUS GPa mean', 'MODULUS GPa std', 'H/E* mean', 'H/E* std'], 2, ['cat', 'num', 'num', 'num', 'num']]);
+    check('Kopfzeile aus 2 Zeilen: Werte und Hinweis', [ev(`D.cols[1].val`), ev(`$('#dataInfo').textContent.includes('Kopfzeile aus 2 Zeilen zu Spaltennamen verbunden')`)], [[73.41, 80.2], true]);
+    ev(`$('#src').value='\\t'+${JSON.stringify(multi)};parseSrc()`);
+    check('Kopfzeile aus 2 Zeilen: mit führendem Tabulator gleich', ev(`D.cols.map(c => c.name)`), ['Sample', 'MODULUS GPa mean', 'MODULUS GPa std', 'H/E* mean', 'H/E* std']);
+    ev(`$('#src').value='x\\tA\\t\\tB\\t\\n\\tmean\\tstd\\tmean\\tstd\\n1\\t2\\t3\\t4\\t5\\n2\\t3\\t4\\t5\\t6';parseSrc()`);
+    check('Kopfzeile aus 2 Zeilen: verbundene Zellen (Excel) übernehmen den Eintrag links', ev(`D.cols.map(c => c.name)`), ['x', 'A mean', 'A std', 'B mean', 'B std']);
+    check('Tupel als Spaltenname', [w.untuple("('Sample', '')"), w.untuple("('a', 'b')"), w.untuple('(kein Tupel)'), w.untuple('Text')], ['Sample', 'a b', '(kein Tupel)', 'Text']);
+    check('Anzahl der Kopfzeilen im Projekt', ev(`[sanitizeP({hdrRows:3}).hdrRows, sanitizeP({hdrRows:'x'}).hdrRows]`), [3, 1]);
+    ev(`P.hdrRows = 1; rebuildData()`);
     // Spalten beim Einladen umbenennen
     w.pickNext = dlg => { dlg.querySelector('[data-r="Netto Mo"]').value = 'Mo'; dlg.querySelector('[data-r="Netto S"]').value = 'S'; };
     await w.loadFile(csvFile('elnes2.csv', pre));
@@ -349,6 +364,26 @@ document.getElementById('app').onload = async () => {
     check('Achse: Umkehrfunktion linear', axInv({ kind: 'lin', d0: 2, d1: 12 }, 7.5), 7.5);
     check('Achse: Umkehrfunktion logarithmisch', axInv({ kind: 'log', d0: 1, d1: 1000 }, 42), 42);
     check('Achse: Umkehrfunktion Kategorien (umgekehrt)', axInv({ kind: 'cat', cats: ['a', 'b', 'c'], d0: -0.5, d1: 2.5, rev: true }, 2), 2);
+    // Log-Achse ohne positive Werte: früher Endlosschleife (Bereich ab 0 → unendlich viele Dekaden), z. B. bei „Neu“,
+    // einem Filter ohne Treffer oder abgewählten Reihen, während der Stil logarithmisch ist
+    check('Log-Achse: Bereich ab 0 wird abgefangen', ev(`(() => { const a = makeAxis({ kind: 'log', len: 300, tickPt: 10, d0: 0, d1: 5 }); return [a.d0 > 0, a.ticks.length > 0]; })()`), [true, true]);
+    check('Log-Achse ohne Werte: Bereich positiv', ev(`domainOf([], { log: true }).every(v => v > 0)`), true);
+    {
+      const s0 = ev('JSON.stringify(S)'), p0 = ev('JSON.stringify(P)');
+      ev(`S.yScale='log';S.xScale='log';P.filters=[{col:D.cols[0].name,op:'=',val:'gibt es nicht'}];$('#status').textContent='';renderNow()`);
+      check('Log-Achsen, Filter ohne Treffer: zeichnet ohne Fehler', ev(`$('#status').textContent.includes('Fehler')`), false);
+      ev(`newProject(false)`);
+      check('Log-Achsen, Neu: zeichnet ohne Fehler', ev(`[S.yScale, $('#status').textContent.includes('Fehler')]`), ['log', false]);
+      ev(`S=JSON.parse(${JSON.stringify(s0)});P=JSON.parse(${JSON.stringify(p0)})`);
+    }
+    // Rechte Y-Achse: Titel in derselben Leserichtung wie links (von unten nach oben), rechts neben den Zahlen und im Bild
+    ev(`S={...DEF};P=freshP();sel=null;seriesSig='';$('#src').value=${JSON.stringify(await text('samples/messreihe.csv'))};parseSrc();
+      Object.assign(P,{type:'line',x:'Zeit [s]',ys:['Sensor A','Sensor B']});renderNow();P.series[R.res.series[1].key]={axis:'y2'};S.y2Title='Rechts';renderNow();`);
+    {
+      const m = ev(`(() => { const m = R.plot.svg.match(/data-edit="y2Title" transform="translate\\(([\\d.]+) ([\\d.]+)\\) rotate\\((-?\\d+)\\)/); return m && [+m[1], +m[3]]; })()`);
+      check('Rechte Y-Achse: Titel wie links gedreht', m && m[1], -90);
+      check('Rechte Y-Achse: Titel rechts vom Diagramm und im Bild', ev(`(() => { const x1 = R.plot.regions.find(r => r.sel === 'y2').box[0], cx = ${m ? m[0] : 0}; return [cx > x1 + 10, cx + 8 < R.plot.W]; })()`), [true, true]);
+    }
     // Annotationen: Pfeilspitzen, Export ohne Griffe, Projektdatei, Python
     ev(`S={...DEF};P=freshP();sel=null;seriesSig='';$('#src').value=${JSON.stringify(await text('samples/messreihe.csv'))};parseSrc();
       Object.assign(P,{type:'line',x:'Zeit [s]',ys:['Sensor A']});renderNow();`);
@@ -660,7 +695,128 @@ document.getElementById('app').onload = async () => {
     ev(`Object.assign(P.norm,{mlo:'7',mhi:'9'});renderNow()`);
     check('Min–Max getrennt: kein Wert im Minimum-Bereich → Hinweis', ev(`R.res.notes.includes('nicht normiert (kein Wert für das Minimum zwischen X = 7 und 9): y')`), true);
     check('Min–Max getrennt: Zeile nur bei Min–Max sichtbar', [ev(`$('#rowNormMin').hidden`), ev(`P.norm.mode='max', updateVisibility(), $('#rowNormMin').hidden`)], [false, true]);
+    // Suchen und Ersetzen in den Daten
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='Probe;Wert\\nA1;1\\nA2;2\\nA1;3';tIdx=0;parseSrc();
+      Object.assign(P,{type:'bar',x:'Probe',ys:['Wert']});P.filters=[{col:'Probe',op:'=',val:'A1'}];renderNow()`);
+    ev(`$('#frFind').value='A1';$('#frRepl').value='Probe neu';$('#frCol').value='Probe';$('#frWhole').checked=true;$('#frCase').checked=true;updateFrInfo()`);
+    check('Ersetzen: Treffer angezeigt', ev(`$('#frInfo').textContent`), '2 Treffer');
+    check('Ersetzen: ganze Zellen', ev(`[replaceInData(), D.cols[0].raw, $('#src').value.split('\\n')[0]]`), [2, ['Probe neu', 'A2', 'Probe neu'], 'Probe\tWert']);
+    check('Ersetzen: Filter und Kategorien folgen', ev(`renderNow(), [P.filters[0].val, R.res.nRows, R.res.cats]`), ['Probe neu', 2, ['Probe neu']]);
+    ev(`$('#frFind').value='2';$('#frRepl').value='5';$('#frCol').value='';$('#frWhole').checked=false;updateFrInfo()`);
+    check('Ersetzen: auch innerhalb von Zellen, in allen Spalten', ev(`[replaceInData(), D.cols.map(c => c.raw)]`), [2, [['Probe neu', 'A5', 'Probe neu'], ['1', '5', '3']]]);
+    ev(`document.querySelector('#toast button').click()`);
+    check('Ersetzen: rückgängig', ev(`D.cols.map(c => c.raw)`), [['Probe neu', 'A2', 'Probe neu'], ['1', '2', '3']]);
+    ev(`$('#frFind').value='a2';$('#frCase').checked=false;$('#frWhole').checked=true;updateFrInfo()`);
+    check('Ersetzen: ohne Groß-/Kleinschreibung', ev(`$('#frInfo').textContent`), '1 Treffer');
+    check('Ersetzen: nichts gefunden', ev(`$('#frFind').value='xyz', replaceInData()`), 0);
+    // CSV-Export: nur geplottete Zeilen (Filter, ausgeblendete Reihen) bzw. Werte wie gezeichnet
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='x;A;B;Notiz\\n1;1;10;a\\n2;2;20;b\\n3;3;30;c';tIdx=0;parseSrc();
+      Object.assign(P,{type:'line',x:'x',ys:['A','B']});P.filters=[{col:'x',op:'>=',val:'2'}];P.series={B:{hidden:true}};renderNow()`);
+    check('CSV: geplottete Zeilen ohne ausgeblendete Y-Spalte', ev(`plottedRows()`), [['x', 'A', 'Notiz'], ['2', '2', 'b'], ['3', '3', 'c']]);
+    check('CSV: Werte wie gezeichnet', ev(`plottedPoints()`), [['Reihe', 'Variable', 'x', 'Wert'], ['A', 'A', '2', '2'], ['A', 'A', '3', '3']]);
+    ev(`P.series={};Object.assign(P.norm,{mode:'max',to:1});renderNow()`);
+    check('CSV: Werte normiert', ev(`plottedPoints().slice(0, 2)`), [['Reihe', 'Variable', 'x', 'Wert (bearbeitet)'], ['A', 'A', '2', String(2 / 3).replace('.', ',')]]);
+    check('CSV: Trennzeichen und Anführungszeichen', ev(`toCSV([['a;b', 'c'], ['1,5', 'x"y']])`), '﻿"a;b";c\r\n1,5;"x""y"\r\n');
+    check('CSV: wieder einlesbar', ev(`parseInput(toCSV(plottedRows()))[0].rows`), [['x', 'A', 'B', 'Notiz'], ['2', '2', '20', 'b'], ['3', '3', '30', 'c']]);
+    // Filter „ist eine von“ / „ist keine von“ (Liste mit Semikolon)
+    ev(`S={...DEF};P=freshP();seriesSig='';sel=null;$('#src').value='Probe;Wert\\nA;1\\nB;2\\nC;3\\nD;4\\n;5';tIdx=0;parseSrc();
+      Object.assign(P,{type:'bar',x:'Probe',ys:['Wert']});P.filters=[{col:'Probe',op:'in',val:'A; c'}];buildFilters();renderNow()`);
+    check('Filter „ist eine von“ (ohne Groß-/Kleinschreibung)', ev(`filteredRows()`), [0, 2]);
+    check('Filter: Liste der vorkommenden Werte ohne gewählte', ev(`[...$$('#filters .fltAdd option')].map(o => o.textContent)`), ['+ Wert…', 'B', 'D']);
+    ev(`const a = $('#filters .fltAdd'); a.value = 'D'; a.onchange()`);
+    check('Filter: Wert per Auswahl angehängt', [ev(`P.filters[0].val`), ev(`filteredRows()`)], ['A; c; D', [0, 2, 3]]);
+    ev(`P.filters[0].op='notin';P.filters[0].val='A; C'`);
+    check('Filter „ist keine von“ behält leere Zellen', ev(`filteredRows()`), [1, 3, 4]);
+    ev(`P.filters=[{col:'Wert',op:'in',val:'1; 3,0'}]`);
+    check('Filter „ist eine von“ bei Zahlen', ev(`filteredRows()`), [0, 2]);
+    ev(`P.filters=[{col:'Probe',op:'in',val:'A;B'}];$('#frFind').value='B';$('#frRepl').value='Bneu';$('#frCol').value='Probe';$('#frWhole').checked=true;$('#frCase').checked=true;replaceInData()`);
+    check('Filter-Liste folgt dem Ersetzen', [ev(`P.filters[0].val`), ev(`filteredRows()`)], ['A; Bneu', [0, 1]]);
+    check('Filter-Operator im Projekt geprüft', ev(`sanitizeP({filters:[{col:'a',op:'in',val:'x;y'},{col:'b',op:'quatsch',val:'1'}]}).filters.map(f => f.op)`), ['in', '=']);
     ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
+    // Subplots: Panels je Wert einer Spalte oder je Reihe, Raster, gemeinsame Achsen
+    {
+      let t = 'Probe\tE\tA\tB';
+      for (const [p, k] of [['20', 1], ['5', 2], ['10', 3]]) for (let e = 0; e <= 4; e++) t += `\n${p}\t${e}\t${k * e}\t${10 + k}`;
+      const fres = load(t, `Object.assign(P,{type:'line',x:'E',ys:['A','B']});P.facet={by:'Probe',cols:2,sharex:true,sharey:true,gap:0,titles:false};`);
+      check('Subplots: Panels nach Zahlenwert sortiert', fres.facets, ['5', '10', '20']);
+      check('Subplots: Wert der Spalte im Schlüssel, nicht im Namen', [fres.series[0].key, fres.series[0].label, fres.series[0].facet], ['A | 5', 'A', '5']);
+      check('Subplots: dieselbe Reihe in allen Panels gleich gestrichelt', [...new Set(fres.series.filter(s => s.label === 'B').map(s => s.look.dash))].length, 1);
+      ev(`renderNow()`);
+      check('Subplots: 3 Panels in 2 Zeilen × 2 Spalten', ev(`R.plot.facet`), { n: 3, nr: 2, nc: 2 });
+      check('Subplots: Hinweis unter den Einstellungen', ev(`$('#facetInfo').textContent`), '3 Panels in 2 Zeilen × 2 Spalten');
+      const boxes = ev(`R.plot.regions.filter(r => r.sel === 'plot').map(r => r.box.map(v => Math.round(v * 100) / 100))`);
+      check('Subplots: alle Plotbereiche gleich groß', [...new Set(boxes.map(b => b[2] + 'x' + b[3]))].length, 1);
+      check('Subplots: Abstand 0 und gemeinsame Achsen → Panels stoßen aneinander', [boxes[0][0] + boxes[0][2] === boxes[1][0], boxes[0][1] + boxes[0][3] === boxes[2][1]], [true, true]);
+      const svg = ev(`exportPlot().svg`), ids = [...svg.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+      check('Subplots: IDs im SVG eindeutig', ids.length > 0 && new Set(ids).size === ids.length, true);
+      check('Subplots: Legende einmal je Reihe', [(svg.match(/>A<\/text>/g) || []).length, (svg.match(/>B<\/text>/g) || []).length], [1, 1]);
+      check('Subplots: Trefferflächen aus allen Panels', ev(`new Set(R.plot.hits.map(h => h.sk)).size`), 6);
+      const py = ev(`pythonCode()`);
+      check('Subplots: Python mit plt.subplots und Schleife je Panel', [py.includes('fig, axes = plt.subplots(2, 2, figsize='), py.includes('sharex=True, sharey=True, squeeze=False'),
+        py.includes('panels = [(p, daten[daten["Probe"] == p]) for p in [5, 10, 20]]'), py.includes('for ax, (titel, df) in zip(axes.flat, panels):\n    df = df.copy()   # eigener Teil der Daten (Spalten dürfen ergänzt werden)\n    sns.lineplot(')], [true, true, true, true]);
+      ev(`P.facet.sharey=false;P.facet.gap=10;renderNow()`);
+      const b2 = ev(`R.plot.regions.filter(r => r.sel === 'plot').map(r => r.box)`);
+      check('Subplots: eigene Y-Achse je Panel → Platz für die Zahlen dazwischen', b2[1][0] - (b2[0][0] + b2[0][2]) > 10 * 96 / 72, true);
+      // je Panel: Reihenfolge, eigener Y-Achsentitel, eigene Grenzen
+      ev(`P.facet.cols=1;P.facet.order=['20','5'];P.facet.panels={'20':{yTitle:'Zwanzig',yMin:'-5',yMax:'50'},'10':{yTitle:'Zehn'}};renderNow()`);
+      check('Subplots: Panels in eigener Reihenfolge, neue hinten', ev(`facetPanels(R.res).map(p => p.id)`), ['20', '5', '10']);
+      check('Subplots: Liste der Panels im Subplot-Abschnitt', ev(`[...$$('#facetPanels .lv')].map(r => r.dataset.lv)`), ['20', '5', '10']);
+      const s3 = ev(`exportPlot().svg`);
+      check('Subplots: eigene Y-Achsentitel, ohne eigenen der gemeinsame', [s3.includes('>Zwanzig</text>'), s3.includes('>Zehn</text>'), (s3.match(/>Wert<\/text>/g) || []).length], [true, true, 1]);
+      check('Subplots: eigene Y-Grenzen nur im ersten Panel', ev(`R.plot.geo.fromFig('data', 0, R.plot.geo.rect.y1)[1]`), -5, 1e-6);
+      const py3 = ev(`pythonCode()`);
+      check('Subplots: Python mit Reihenfolge und Einstellungen je Panel', [py3.includes('for p in [20, 5, 10]]'), py3.includes('achsen = [dict(ylabel="Zwanzig", ylim=(-5, 50)), dict(ylabel="Wert"), dict(ylabel="Zehn")]'),
+        py3.includes('for ax, eigen in zip(axes.flat, achsen):'), py3.includes('    ax.set(**eigen)'), py3.includes('fig.supylabel')], [true, true, true, true, false]);
+      ev(`P.facet.sharey=true;renderNow()`);
+      check('Subplots: bei gemeinsamer Y-Achse Grenzen gesperrt und ohne Wirkung', [ev(`$('#facetPanels [data-fp="yMin"]').disabled`), ev(`pythonCode()`).includes('ylim=(-5')], [true, false]);
+      check('Subplots-Einstellungen im Projekt geprüft', ev(`(f => [f.order, f.panels])(sanitizeP({facet:{order:['a',3],panels:{a:{yTitle:'T',yMin:2,x:'y'},b:null}}}).facet)`), [['a'], { a: { yTitle: 'T' } }]);
+      ev(`P.facet.order=[];P.facet.panels={};P.facet.cols=2;P.facet.sharey=false`);
+      ev(`P.facet={by:'@series',cols:1,sharex:true,sharey:true,gap:6,titles:true};P.series={B:{hidden:true}};seriesSig='';renderNow()`);
+      check('Subplots je Reihe: ausgeblendete Reihe ohne Panel', ev(`R.plot.facet`), { n: 1, nr: 1, nc: 1 });
+      ev(`P.series={};seriesSig='';renderNow()`);
+      check('Subplots je Reihe: zwei Panels untereinander', ev(`R.plot.facet`), { n: 2, nr: 2, nc: 1 });
+      check('Subplots je Reihe: Python gruppiert nach den Reihen', (q => q.includes('gruppen = dict(list(daten.groupby("Variable", sort=False)))') && q.includes('panels = [(k, gruppen[k]) for k in ["A", "B"]]'))(ev(`pythonCode()`)), true);
+      // Teilbild-Buchstabe bei Subplots: nur einmal, Bezug „Plotbereich“ = erstes Panel
+      ev(`S.panel='(b)';S.panelRef='plot';S.panelCorner='ul';S.panelDx=2;S.panelDy=2;renderNow()`);
+      const fsvg = ev(`exportPlot().svg`), fb = ev(`R.plot.panelBox`), fr0 = ev(`R.plot.regions.filter(r => r.sel === 'plot')[0].box`), fk = ev('PT * ctxF()');
+      check('Subplots: Buchstabe nur einmal', (fsvg.match(/\(b\)/g) || []).length, 1);
+      check('Subplots: Buchstabe am ersten Panel', [fb[0] - fr0[0], fb[1] - fr0[1]], [2 * fk, 2 * fk], 1e-6);
+      check('Subplots: Python-Buchstabe einmal, nach dem ersten Panel', (q => [(q.match(/ax\.annotate\("\(b\)"/g) || []).length, q.indexOf('ax = axes.flat[0]') < q.indexOf('ax.annotate("(b)"')])(ev('pythonCode()')), [1, true]);
+      ev(`S.panel='';S.panelRef='fig';S.panelDx=3;S.panelDy=3`);
+      ev(`P.facet.by='';renderNow()`);
+      check('Subplots aus: ein Diagramm', ev(`R.plot.facet`), undefined);
+      check('Subplots im Projekt geprüft', ev(`(p => [p.facet.cols, p.facet.gap, p.facet.by, p.facet.sharex])(sanitizeP({facet:{by:'X',cols:40,gap:-3,sharex:'ja'}}))`), [12, 0, 'X', true]);
+      ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
+    }
+    // Punkte an einer Kategorie: Reihen nebeneinander, zufällig gestreut (fest), beides
+    {
+      const rows = ['Probe\tGruppe\tWert'];
+      for (const g of ['A', 'B', 'C']) for (const p of ['N/S', 'S/Mo']) for (let k = 0; k < 4; k++) rows.push(`${p}\t${g}\t${(g.charCodeAt(0) - 64) + k * 0.1}`);
+      load(rows.join('\n'), `Object.assign(P,{type:'scatter',x:'Probe',ys:['Wert'],hue:'Gruppe',agg:'none'});`);
+      const xs = () => ev(`pipeline().series.map(s => s.pts.map(p => r12(p.x)))`);
+      check('Kategorien: ohne Einstellung übereinander', xs()[0], [0, 0, 0, 0, 1, 1, 1, 1]);
+      ev(`P.catSpread='dodge';P.catWidth=0.6`);
+      check('Kategorien nebeneinander: fester Platz je Reihe', xs().map(a => a[0]), [-0.2, 0, 0.2]);
+      check('Kategorien nebeneinander: in jeder Kategorie gleich', xs()[2].slice(4), [1.2, 1.2, 1.2, 1.2]);
+      ev(`renderNow()`);
+      check('Kategorien nebeneinander: alle Punkte im Diagramm', ev(`(() => { const r = R.plot.rect, h = R.plot.hits.filter(h => h.x != null); return h.length === 24 && h.every(p => p.x > r.x0 + 3 && p.x < r.x1 - 3); })()`), true);
+      const py = ev('pythonCode()');
+      check('Python: Kategorien als Position plus Versatz', [py.includes('df["_x"] = df["Probe"].map({k: i for i, k in enumerate(kategorien)}).astype(float)'),
+        py.includes('df.loc[(df["Gruppe"] == "A"), "_x"] += -0.2'), py.includes('x="_x"'), py.includes('ax.set_xticks(range(len(kategorien)), kategorien)')], [true, true, true, true]);
+      ev(`P.series[pipeline().series[1].key]={hidden:true}`);
+      check('Kategorien nebeneinander: ausgeblendete Reihe ohne Platz', (a => [a[0][0], a[2][0]])(xs()), [-0.15, 0.15]);
+      ev(`P.series={};P.catSpread='jitter'`);
+      const j1 = xs(), j2 = xs(), d = j1.flat().map((x, i) => x - Math.round(x));
+      check('Kategorien gestreut: bei jedem Zeichnen gleich', JSON.stringify(j1) === JSON.stringify(j2), true);
+      check('Kategorien gestreut: innerhalb der Breite und verschieden', [d.every(v => Math.abs(v) <= 0.3), new Set(d).size > 20], [true, true]);
+      check('Python: Streuung', ev('renderNow(), pythonCode()').includes('df["_x"] += np.random.default_rng(0).uniform(-0.3, 0.3, len(df))'), true);
+      ev(`P.catSpread='both'`);
+      check('Kategorien nebeneinander + gestreut: um den Platz der Reihe', xs().map(a => a.slice(0, 4).every(x => Math.abs(x) <= 0.3)).concat(xs()[0].slice(0, 4).every(x => Math.abs(x + 0.2) <= 0.08 + 1e-9)), [true, true, true, true]);
+      ev(`P.type='bar';P.catSpread='dodge'`);
+      check('Kategorien: Balken unberührt', ev(`pipeline().series[0].pts.every(p => p.dx == null)`), true);
+      check('Kategorien im Projekt geprüft', ev(`(p => [p.catSpread, p.catWidth])(sanitizeP({catSpread:'quer',catWidth:5}))`), ['none', 1]);
+      ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
+    }
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));
     check('Excel: zwei Tabellenblätter', ev('wb.SheetNames'), ['Temperatur', 'Niederschlag']);
