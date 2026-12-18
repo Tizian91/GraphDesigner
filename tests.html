@@ -896,6 +896,12 @@ document.getElementById('app').onload = async () => {
       check('Map: Schrittweite aus berechneter Spalte, fehlende Spalte bleibt leer', ev(`(g => [g.gx.d, g.gx.n, g.gx.cnt])(mapGrid(pipeline().series))`), [0.5, 4, 3]);
       check('Python: Lücken im Raster per reindex', ev(`pythonCode()`).includes('tab = tab.reindex(index=np.linspace(0, 2, 3), columns=np.linspace(0, 1.5, 4), method="nearest", tolerance=0.125)'), true);
       check('Map-Einstellungen im Projekt geprüft', ev(`(m => [m.origin, m.scale, m.aspect, m.y])(sanitizeP({map:{origin:'links',scale:'all',aspect:'ja',y:'Y'}}).map)`), ['upper', 'all', true, 'Y']);
+      // Graustufen als fortlaufende Palette (wie matplotlib gray / Greys)
+      check('Graustufen: in der Auswahl', ev(`['gray', 'Greys'].map(k => !!$('[data-k="seqPal"] option[value="' + k + '"]'))`), [true, true]);
+      check('Graustufen: gray schwarz → weiß, Greys weiß → schwarz', ev(`[seqColor(0, 'gray'), seqColor(1, 'gray'), seqColor(0, 'Greys'), seqColor(1, 'Greys'), seqColor(0.5, 'gray')]`), ['#000000', '#ffffff', '#ffffff', '#000000', '#808080']);
+      ev(`S.seqPal='gray';S.seqRev=true;renderNow()`);
+      check('Graustufen: Python mit umgekehrter Palette', ev(`pythonCode()`).includes('cmap="gray_r"'), true);
+      check('Graustufen: im gespeicherten Stil gültig', ev(`sanitizeStyle({seqPal:'Greys'}).seqPal`), 'Greys');
       ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     }
     // Excel über SheetJS

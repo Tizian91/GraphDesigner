@@ -10,7 +10,7 @@ for n in ['deep', 'muted', 'pastel', 'bright', 'dark', 'colorblind']:
 for st, n in [('ggplot', 'ggplot'), ('fivethirtyeight', '538'), ('bmh', 'bmh')]:
     cat[n] = [hx(c) for c in matplotlib.style.library[st]['axes.prop_cycle'].by_key()['color']]
 seq = {}
-for n in ['viridis', 'plasma', 'cividis', 'rocket', 'mako', 'Blues', 'RdBu', 'coolwarm', 'vlag']:
+for n in ['viridis', 'plasma', 'cividis', 'rocket', 'mako', 'Blues', 'gray', 'Greys', 'RdBu', 'coolwarm', 'vlag']:
     cm = matplotlib.colormaps[n] if n in matplotlib.colormaps else sns.color_palette(n, as_cmap=True)
     seq[n] = [hx(cm(i / 10)) for i in range(11)]
 print('const CAT_PAL = {')
