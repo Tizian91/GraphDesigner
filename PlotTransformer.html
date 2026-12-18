@@ -328,7 +328,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     </div>
     <div id="hmBox">
       <div class="sub">Heatmap</div>
-      <div class="row"><label><input type="checkbox" data-p="hm.annot"> Werte in den Zellen</label></div>
+      <div class="row"><label><input type="checkbox" data-p="hm.annot"> Werte in den Zellen</label><label><input type="checkbox" data-p="hm.cbar"> Farbleiste zeigen</label></div>
       <div class="row"><span>Nachkommastellen</span><select data-p="hm.dec" data-num="1"><option value="-1">automatisch</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></div>
       <p class="hint">Zeilen = Kategorien der X-Spalte, Spalten = Y-Spalten bzw. Stufen von „Farbe (hue)“, Zellwert = Aggregat (Standard Mittelwert).</p>
     </div>
@@ -339,6 +339,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
       <div class="row"><label title="X und Y im gleichen Maßstab: Pixel sind quadratisch, der Plotbereich wird dafür in einer Richtung schmaler (wie imshow mit aspect=&quot;equal&quot;)"><input type="checkbox" data-p="map.aspect"> quadratische Pixel (gleicher Maßstab X/Y)</label></div>
       <div class="row" id="rowMapScale"><span title="Bei Subplots: jedes Panel nutzt die ganze Farbskala für seine eigenen Werte (Min/Max je Panel), oder alle Panels teilen sich eine Skala vom kleinsten bis zum größten Wert aller Panels – dann sind die Farben direkt vergleichbar">Farbskala Min/Max</span><select data-p="map.scale"><option value="panel">je Panel</option><option value="all">gemeinsam für alle Panels</option></select></div>
       <div class="row"><span title="Feste Grenzen der Farbskala, gelten für alle Panels; leer = automatisch. Werte außerhalb bekommen die Farbe am Rand">Farbskala von</span><input data-p="map.cmin" placeholder="auto" style="width:60px"><span>bis</span><input data-p="map.cmax" placeholder="auto" style="width:60px"></div>
+      <div class="row"><label title="Ohne Farbleiste bekommt der Plot ihren Platz; die Farben bleiben gleich"><input type="checkbox" data-p="map.cbar"> Farbleiste zeigen</label></div>
       <div class="row" title="leer = Name der Werte-Spalte, ein Leerzeichen = kein Titel"><span>Titel der Farbleiste</span><input data-p="map.cbTitle" placeholder="Name der Werte-Spalte" style="width:130px"></div>
       <p class="hint">X-Achse = X-Position, Y-Werte = Werte je Pixel. Farben aus der fortlaufenden Palette (Abschnitt Farben); Grenzen der X- und Y-Achse schneiden einen Ausschnitt aus. Pixel in nm umrechnen: unter Daten › Spalten berechnen, z. B. <i>[x (px)] * 0,5</i>.</p>
     </div>
@@ -720,11 +721,11 @@ const freshP = () => ({
   bar: { stat: 'value', mode: 'dodge', orient: 'v', order: 'data', base: 0, zero: true },
   hist: { binMode: 'fd', bins: 10, width: 1, stat: 'count', multiple: 'layer' },
   box: { fliers: true, inner: 'box', norm: 'area' },
-  hm: { annot: true, dec: -1 },
+  hm: { annot: true, dec: -1, cbar: true },        // cbar: Farbleiste zeigen
   // Map (Wert je Pixel): y = Spalte mit der Y-Position, origin 'upper' = y wächst nach unten (wie ein Bild), aspect = quadratische Pixel,
   // scale 'panel' = Farbskala je Subplot, 'all' = eine für alle Panels; cmin / cmax = feste Grenzen (leer = automatisch);
-  // cbTitle = Titel der Farbleiste ('' = Name der Werte-Spalte, ' ' = keiner)
-  map: { y: '', origin: 'upper', aspect: true, scale: 'panel', cmin: '', cmax: '', cbTitle: '' },
+  // cbar = Farbleiste zeigen, cbTitle = ihr Titel ('' = Name der Werte-Spalte, ' ' = keiner)
+  map: { y: '', origin: 'upper', aspect: true, scale: 'panel', cmin: '', cmax: '', cbar: true, cbTitle: '' },
   calc: [],                                      // berechnete Spalten: [{ name, expr }], in dieser Reihenfolge an die Tabelle gehängt
   roleCol: '',                                   // '' = automatisch erkennen, '-' = aus
   fileCols: 'merge',                             // eigene Messwert-Spalten zusammengeführter Dateien: 'merge' = zu „Wert“, 'separate' = getrennt
@@ -2710,6 +2711,8 @@ function buildPlot(res, preview) {
   if (t === 'heatmap' && vVals.y.length) { const [a, b] = [minOf(vVals.y), maxOf(vVals.y)]; cbar = { min: a, max: b > a ? b : a + 1, title: ysName, date: false }; }
   else if (t === 'map') cbar = mapC;
   else if (hueNum) cbar = { min: hueNum.min, max: hueNum.max, title: legT('hue', hueNum.label), date: !!hueNum.isDate };
+  // Leiste zeichnen? Bei Heatmap und Map abschaltbar; die Farbskala (cbar) gilt für die Zellen trotzdem
+  const cbarOn = !!cbar && !(t === 'heatmap' && P.hm.cbar === false) && !(t === 'map' && P.map.cbar === false);
 
   /* --- 4. Layout: Ränder aus Textmaßen --- */
   const pad = F.base * PT * 0.5, gap = F.base * PT * 0.4;
@@ -2734,11 +2737,11 @@ function buildPlot(res, preview) {
   const legBox = leg ? legendLayout(leg, F.legend, cf) : null;
   const outR = legBox && S.legendPos === 'outR', outB = legBox && S.legendPos === 'outB';
   let cbW = 0;
-  if (cbar) {
+  if (cbarOn) {
     const tmp = makeAxis({ kind: cbar.date ? 'date' : 'lin', d0: cbar.min, d1: cbar.max, len: H / 2, tickPt: S.tickSize * cf, vertical: true, dec: -1 });
     cbW = lw(10) + lw(3.5) + tickPad + maxOf(tmp.ticks.map(k => tw(k.label, F.tick))) + (cbar.title ? labelPad + lineH(lblFont) : 0);
   }
-  let rightRes = (outR ? legBox.w + gap * 2 : 0) + (cbar ? cbW + gap * 2 : 0);
+  let rightRes = (outR ? legBox.w + gap * 2 : 0) + (cbarOn ? cbW + gap * 2 : 0);
   let bottomRes = outB ? legBox.h + gap : 0;
   const manual = S.marginMode === 'manual';
   let rect = { x0: pad + 3 * F.base * PT, x1: W - pad - rightRes - F.base * PT, y0: top + F.tick.px * 0.6, y1: bottom - bottomRes - 3 * F.base * PT };
@@ -3111,7 +3114,7 @@ function buildPlot(res, preview) {
   }
 
   // Farbleiste
-  if (cbar) {
+  if (cbarOn) {
     const bw = lw(10), x0 = rect.x1 + (useY2 ? 0 : 0) + gap * 2 + (outR ? 0 : 0), gid = nid('g');
     const stops = Array.from({ length: 11 }, (_, i) => `<stop offset="${i / 10}" stop-color="${seqColor(1 - i / 10)}"/>`).join('');
     defs.push(`<linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>`);
@@ -3972,6 +3975,7 @@ function updateVisibility() {
   show('#hmBox', t === 'heatmap');
   show('#mapBox', t === 'map');
   show('#rowMapScale', t === 'map' && !!P.facet.by);
+  $('[data-p="map.cbTitle"]').disabled = !P.map.cbar;
   show('#statBox', !['hist', 'box', 'violin', 'map'].includes(t) && !(t === 'bar' && P.bar.stat !== 'value'));
   show('#rowLineOpts', xy);
   { const sp = D.cols.length ? spec() : null; show('#rowCatSpread', !!sp && sp.xCat && CAT_SPREAD_TYPES.includes(t)); $('[data-p="catWidth"]').hidden = P.catSpread === 'none'; }
@@ -5963,7 +5967,7 @@ function pythonCode() {
   else if (t === 'heatmap') {
     L.push(`tab = df.pivot_table(index=${py(X)}, columns=${H ? py(H) : 'None'}, values=${py(Y)}, aggfunc=${py(P.agg === 'none' ? 'mean' : P.agg)}, sort=False)`);
     if (order) L.push(`tab = tab.reindex(${order})`);
-    L.push(`sns.heatmap(tab, annot=${P.hm.annot ? 'True' : 'False'}, fmt=${py(P.hm.dec >= 0 ? `.${P.hm.dec}f` : '.3g')}, cmap=${py(S.seqPal + (S.seqRev ? '_r' : ''))}, ax=ax)`);
+    L.push(`sns.heatmap(tab, annot=${P.hm.annot ? 'True' : 'False'}, fmt=${py(P.hm.dec >= 0 ? `.${P.hm.dec}f` : '.3g')}, cmap=${py(S.seqPal + (S.seqRev ? '_r' : ''))}${P.hm.cbar === false ? ', cbar=False' : ''}, ax=ax)`);
   }
   if (t === 'map') {
     // Map: Tabelle Y-Position × X-Position, als Bild mit den Rändern der äußeren Pixel (extent) und einer Farbleiste
@@ -5979,7 +5983,7 @@ function pythonCode() {
       L.push(`bild = ax.imshow(tab.to_numpy(), ${kw({ cmap: py(S.seqPal + (S.seqRev ? '_r' : '')), origin: py(up ? 'upper' : 'lower'), extent: `(${x0}, ${x1}, ${up ? y1 : y0}, ${up ? y0 : y1})`,
         aspect: py(P.map.aspect ? 'equal' : 'auto'), interpolation: '"nearest"', vmin, vmax })})`);
       const cbt = P.map.cbTitle || '', lab = cbt !== '' && cbt.trim() === '' ? null : cbt ? pyText(cbt) : fpan && sp.multi && !fcol ? 'str(titel)' : py(sp.multi ? first : Y);
-      L.push(`fig.colorbar(bild, ax=ax${lab ? `, label=${lab}` : ''})`);
+      if (P.map.cbar !== false) L.push(`fig.colorbar(bild, ax=ax${lab ? `, label=${lab}` : ''})`);
     } else L.push('# Map: Y-Position wählen bzw. Daten auf einem regelmäßigen Raster angeben');
   }
   if (Xp !== X) L.push('ax.set_xticks(range(len(kategorien)), kategorien)', `ax.set_xlabel(${py(X)})`);

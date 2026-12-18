@@ -902,6 +902,22 @@ document.getElementById('app').onload = async () => {
       ev(`S.seqPal='gray';S.seqRev=true;renderNow()`);
       check('Graustufen: Python mit umgekehrter Palette', ev(`pythonCode()`).includes('cmap="gray_r"'), true);
       check('Graustufen: im gespeicherten Stil gültig', ev(`sanitizeStyle({seqPal:'Greys'}).seqPal`), 'Greys');
+      // Farbleiste ausblenden (Map und Heatmap): Zellen behalten ihre Farben, die Leiste und ihr Platz fallen weg
+      const bar = () => ev(`(s => [(s.match(/<linearGradient/g) || []).length, (s.match(/<image /g) || []).length])(exportPlot().svg)`);
+      ev(`P.map.aspect=false;renderNow()`);
+      const w1 = ev(`R.plot.rect.x1 - R.plot.rect.x0`);
+      check('Map: Farbleiste gezeigt', bar(), [1, 1]);
+      ev(`P.map.cbar=false;renderNow()`);
+      check('Map: Farbleiste ausgeblendet, Bild bleibt', bar(), [0, 1]);
+      check('Map: ohne Farbleiste breiterer Plot', ev(`R.plot.rect.x1 - R.plot.rect.x0`) > w1 + 20, true);
+      check('Map: Titel der Farbleiste ohne Leiste gesperrt', ev(`$('[data-p="map.cbTitle"]').disabled`), true);
+      check('Python: Map ohne Farbleiste', ev(`pythonCode()`).includes('fig.colorbar'), false);
+      ev(`P.type='heatmap';P.facet.by='';renderNow()`);
+      check('Heatmap: Farbleiste gezeigt', bar()[0], 1);
+      ev(`P.hm.cbar=false;renderNow()`);
+      check('Heatmap: Farbleiste ausgeblendet', bar()[0], 0);
+      check('Python: Heatmap ohne Farbleiste', ev(`pythonCode()`).includes(', cbar=False, ax=ax)'), true);
+      check('Farbleiste im Projekt geprüft', ev(`(p => [p.hm.cbar, p.map.cbar])(sanitizeP({hm:{cbar:'nein'},map:{cbar:false}}))`), [true, false]);
       ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     }
     // Excel über SheetJS
