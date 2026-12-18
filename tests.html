@@ -817,6 +817,87 @@ document.getElementById('app').onload = async () => {
       check('Kategorien im Projekt geprüft', ev(`(p => [p.catSpread, p.catWidth])(sanitizeP({catSpread:'quer',catWidth:5}))`), ['none', 1]);
       ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
     }
+    // Berechnete Spalten
+    {
+      const cc = e => ev(`(f => f.err || f.py)(calcCompile(${JSON.stringify(e)}, D.cols))`);
+      load('x (px);S;Mo;Name\n0;60;40;a\n1;70;30;b\n2;;50;c', `Object.assign(P,{type:'line',x:'x (px)',ys:['S']});`);
+      ev(`P.calc=[{name:'nm',expr:'[x (px)] * 0,25'},{name:'Verhältnis',expr:'S / Mo'},{name:'Neg',expr:'-2^2 + nm'},{name:'Wurzel',expr:'sqrt(Mo) − 1e1'}];rebuildData()`);
+      check('Berechnet: Spalten angehängt', ev(`D.cols.slice(4).map(c => c.name + ':' + c.type)`), ['nm:num', 'Verhältnis:num', 'Neg:num', 'Wurzel:num']);
+      check('Berechnet: Konstante mit Dezimalkomma', ev(`colByName('nm').val`), [0, 0.25, 0.5]);
+      check('Berechnet: zwei Spalten, fehlender Wert bleibt leer', ev(`colByName('Verhältnis').val.map(v => v == null ? 'leer' : r12(v))`), [1.5, ev('r12(70 / 30)'), 'leer']);
+      check('Berechnet: Vorzeichen und Potenz wie in Python, frühere berechnete Spalte nutzbar', ev(`colByName('Neg').val`), [-4, -3.75, -3.5]);
+      check('Berechnet: Funktion und Unicode-Minus', ev(`colByName('Wurzel').val`), [Math.sqrt(40) - 10, Math.sqrt(30) - 10, Math.sqrt(50) - 10]);
+      check('Berechnet: Rückmeldung je Formel', ev(`calcInfo.map(i => i.n + '/' + i.miss)`), ['3/0', '2/1', '3/0', '3/0']);
+      check('Berechnet: Eingabe bleibt unverändert', ev(`D0.cols.length`), 4);
+      check('Formel: unbekannter Name', cc('x * 2'), '„x“ ist weder eine Spalte noch eine Funktion');
+      check('Formel: Name mit Leerzeichen ohne Klammern', cc('x (px) * 2'), '„x“ ist weder eine Spalte noch eine Funktion – Spaltennamen mit Leerzeichen oder Klammern in [eckige Klammern] setzen, z. B. [x (px)]');
+      check('Formel: Textspalte', cc('Name * 2'), 'Spalte „Name“ enthält keine Zahlen');
+      check('Formel: Klammer fehlt', cc('(S + 1'), '„)“ fehlt am Ende');
+      check('Formel: Rechenzeichen vergessen', cc('S Mo'), '„Mo“ an dieser Stelle nicht erwartet (Rechenzeichen vergessen?)');
+      check('Formel: unerlaubtes Zeichen', cc('S % 2'), 'Zeichen „%“ ist nicht erlaubt');
+      check('Formel → pandas', cc('-[x (px)]^2 / (S - -1) * pi'), '-df["x (px)"] ** 2 / (df["S"] - -1) * np.pi');
+      check('Formel: Groß-/Kleinschreibung bei eindeutigem Namen, Funktionen', cc('s + LN(mo) × 2'), 'df["S"] + np.log(df["Mo"]) * 2');
+      ev(`P.calc.push({name:'S',expr:'1'});rebuildData()`);
+      check('Berechnet: Name schon vergeben', ev(`[calcInfo[4].err, D.cols.length]`), ['Eine Spalte „S“ gibt es schon – bitte einen anderen Namen wählen', 8]);
+      ev(`P.calc.pop();rebuildData()`);
+      check('Berechnet: Eingabefelder je Formel', ev(`[$$('#calcs .calc').length, $$('#calcs .calcExpr')[1].value, $$('#calcs .calcInfo')[1].textContent]`), [4, 'S / Mo', '2 Werte, 1 leer (Wert fehlt oder nicht berechenbar)']);
+      check('Berechnet: Vorschau zeigt die Formel', ev(`$('#preview').innerHTML.includes('= [x (px)] * 0,25')`), true);
+      check('Berechnet: Spalte einfügen mit Klammern nur wenn nötig', ev(`['Mo', 'x (px)', 'pi', 'Größe_2'].map(calcRef)`), ['Mo', '[x (px)]', '[pi]', 'Größe_2']);
+      ev(`P.x='nm';P.ys=['Verhältnis'];$$('#calcs .calcName')[1].value='Q';$$('#calcs .calcName')[1].onchange()`);
+      check('Berechnet: Umbenennen nimmt die Zuordnung mit', ev(`[P.ys.join(), P.x, !!colByName('Q'), !colByName('Verhältnis')]`), ['Q', 'nm', true, true]);
+      ev(`renderNow()`);
+      const py = ev(`pythonCode()`);
+      check('Python: Ausgangsspalten eingebettet, Formeln nachgerechnet', [py.includes('"x (px)": [0, 1, 2]'), py.includes('"Mo": [40, 30, 50]'), py.includes('df["nm"] = df["x (px)"] * 0.25'),
+        py.includes('df["Q"] = df["S"] / df["Mo"]'), py.includes('"nm": ['), py.includes('Wurzel')], [true, true, true, true, false, false]);
+      ev(`P.x='x (px)';P.ys=['S','Q'];seriesSig='';renderNow();removeSeriesData('Q')`);
+      check('Berechnete Reihe entfernen: Formel weg, Eingabe unverändert', ev(`[P.calc.map(k => k.name).join(), P.ys.join(), D0.cols.length]`), ['nm,Neg,Wurzel', 'S', 4]);
+      check('Berechnete Spalten im Projekt geprüft', ev(`JSON.stringify(sanitizeP({calc:[{name:'a',expr:'S*2'},null,'x',{name:3}]}).calc)`), '[{"name":"a","expr":"S*2"},{"name":"3","expr":""}]');
+      ev(`$('#sampleSel').value=Object.keys(SAMPLES)[0];$('#sampleSel').onchange({target:$('#sampleSel')})`);
+      check('Beispieldaten laden: Formeln zurückgesetzt', ev(`P.calc.length`), 0);
+      ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
+    }
+    // Map: Wert je Pixel auf einem Raster (4 × 3 Pixel, eines fehlt), zwei Elemente
+    {
+      const rows = ['x (px),y (px),S,Mo'];
+      for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) if (!(x === 2 && y === 1)) rows.push(`${x},${y},${60 + x + 10 * y},${40 - x - 10 * y}`);
+      load(rows.join('\n'), `Object.assign(P,{x:'x (px)',ys:['y (px)','S','Mo']});`);
+      ev(`$('#types [data-t="map"]').click()`);
+      check('Map: Y-Position erkannt und nicht zugleich Wert', ev(`[P.type, P.map.y, P.ys.join()]`), ['map', 'y (px)', 'S,Mo']);
+      check('Map: zwei Werte-Spalten → je Reihe ein Panel nebeneinander', ev(`[P.facet.by, P.facet.cols]`), ['@series', 2]);
+      check('Map: Raster aus den Positionen', ev(`(g => [g.gx.n, g.gy.n, g.gx.cnt, g.gx.d, g.gy.lo])(mapGrid(pipeline().series))`), [4, 3, 4, 1, 0]);
+      check('Map: Zellen, fehlendes Pixel leer', ev(`(r => (v => [v[0], v[3], v[4], isNaN(v[6])])(Array.from(mapCells(r.series[0], mapGrid(r.series)))))(pipeline())`), [60, 63, 70, true]);
+      ev(`renderNow()`);
+      check('Map: zwei Panels mit je einem Bild, ohne Legende', ev(`(s => [R.plot.facet.n, (s.match(/<image /g) || []).length, s.includes('xlink:href="data:image/png;base64,')])(exportPlot().svg)`), [2, 2, true]);
+      check('Map: Farbskala je Panel', ev(`R.plot.cbars.map(c => [c.min, c.max, c.title])`), [[60, 83, 'S'], [17, 40, 'Mo']]);
+      ev(`P.map.scale='all';renderNow()`);
+      check('Map: gemeinsame Farbskala für alle Panels', ev(`R.plot.cbars.map(c => [c.min, c.max])`), [[17, 83], [17, 83]]);
+      ev(`P.map.cmin='50';P.map.cbTitle='at-%';renderNow()`);
+      check('Map: feste Untergrenze und eigener Titel der Farbleiste', ev(`R.plot.cbars.map(c => [c.min, c.max, c.title])`), [[50, 83, 'at-%'], [50, 83, 'at-%']]);
+      const pyF = ev(`pythonCode()`);
+      check('Python: Map in Subplots', [pyF.includes('tab = df.pivot_table(index="y (px)", columns="x (px)", values="Wert", aggfunc="last")'),
+        pyF.includes('origin="upper", extent=(-0.5, 3.5, 2.5, -0.5), aspect="equal", interpolation="nearest", vmin=50, vmax=daten["Wert"].max())'),
+        pyF.includes('fig.colorbar(bild, ax=ax, label="at-%")'), pyF.includes('fig.supylabel("y (px)")'), pyF.includes('tab.reindex(')], [true, true, true, true, false]);
+      // Ein Panel: quadratische Pixel, Y nach unten wie ein Bild, Tooltip je Pixel
+      ev(`P.facet.by='';P.ys=['S'];P.map.cmin='';P.map.cbTitle='';seriesSig='';renderNow()`);
+      check('Map: quadratische Pixel (Plotbereich 4 : 3)', ev(`(r => r12((r.y1 - r.y0) / (r.x1 - r.x0)))(R.plot.rect)`), 0.75, 1e-3);
+      check('Map: Y nach unten (oben = kleinstes Y)', ev(`[R.plot.geo.fromFig('data', 0, R.plot.rect.y0)[1], R.plot.geo.fromFig('data', 0, R.plot.rect.y1)[1]]`), [-0.5, 2.5], 1e-6);
+      const tipAt = (fx, fy) => ev(`R.plot.hits.find(h => h.tipAt).tipAt(${fx}, ${fy})`);
+      check('Map: Tooltip oben links, unten rechts, Lücke', [tipAt(0.1, 0.1), tipAt(0.99, 0.99), tipAt(0.6, 0.5)], ['x (px): 0\ny (px): 0\nS: 60', 'x (px): 3\ny (px): 2\nS: 83', 'x (px): 2\ny (px): 1\nS: –']);
+      const py1 = ev(`pythonCode()`);
+      check('Python: Map ohne Subplots', [py1.includes('values="S", aggfunc="last")'), py1.includes('vmin='), py1.includes('fig.colorbar(bild, ax=ax, label="S")'), py1.includes('xlabel="x (px)", ylabel="y (px)"')], [true, false, true, true]);
+      ev(`P.map.origin='lower';renderNow()`);
+      check('Map: Y nach oben', ev(`R.plot.geo.fromFig('data', 0, R.plot.rect.y0)[1]`), 2.5, 1e-6);
+      check('Map: Tooltip bei Y nach oben', tipAt(0.1, 0.1), 'x (px): 0\ny (px): 2\nS: 80');
+      ev(`P.map.aspect=false;renderNow()`);
+      check('Map: ohne gleichen Maßstab füllt der Plot die Fläche', ev(`(r => r12((r.y1 - r.y0) / (r.x1 - r.x0)) !== 0.75)(R.plot.rect)`), true);
+      check('CSV der Werte: mit Y-Position', ev(`plottedPoints().slice(0, 2)`), [['Reihe', 'x (px)', 'y (px)', 'S'], ['S', '0', '0', '60']]);
+      // mit berechneter Spalte (Pixel → nm) und Lücke in einer ganzen Spalte des Rasters
+      ev(`P.calc=[{name:'x (nm)',expr:'[x (px)] * 0,5'}];P.x='x (nm)';P.filters=[{col:'x (px)',op:'!=',val:'1'}];rebuildData();renderNow()`);
+      check('Map: Schrittweite aus berechneter Spalte, fehlende Spalte bleibt leer', ev(`(g => [g.gx.d, g.gx.n, g.gx.cnt])(mapGrid(pipeline().series))`), [0.5, 4, 3]);
+      check('Python: Lücken im Raster per reindex', ev(`pythonCode()`).includes('tab = tab.reindex(index=np.linspace(0, 2, 3), columns=np.linspace(0, 1.5, 4), method="nearest", tolerance=0.125)'), true);
+      check('Map-Einstellungen im Projekt geprüft', ev(`(m => [m.origin, m.scale, m.aspect, m.y])(sanitizeP({map:{origin:'links',scale:'all',aspect:'ja',y:'Y'}}).map)`), ['upper', 'all', true, 'Y']);
+      ev(`S={...DEF};P=freshP();seriesSig='';renderNow()`);
+    }
     // Excel über SheetJS
     await w.loadXlsx(new w.File([await (await fetch('samples/zeitreihe.xlsx')).blob()], 'zeitreihe.xlsx'));
     check('Excel: zwei Tabellenblätter', ev('wb.SheetNames'), ['Temperatur', 'Niederschlag']);

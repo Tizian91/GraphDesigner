@@ -99,6 +99,9 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
 .flt select{max-width:120px}
 .flt input{width:80px;flex:1;min-width:70px}
 .flt .fltAdd{max-width:110px}
+.calc .calcName{flex:0 0 72px;min-width:0;width:72px}.calc .calcExpr{flex:3}.calc .calcIns{max-width:82px}
+.calc .calcInfo{margin:0 0 4px}.calc .calcInfo.err{color:#c0392b}
+#preview .calcTag{display:block;font-weight:400;font-size:11px;color:var(--muted)}
 .facetTag{font-size:11px;color:var(--muted);background:var(--accent-soft);border-radius:3px;padding:0 4px;max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grid{display:grid;gap:4px 6px;align-items:center;margin:6px 0}
 .grid .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -192,6 +195,10 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
     <div class="row"><label title="Nur Zellen ersetzen, die genau so lauten (ohne Leerzeichen am Rand). Ohne Haken wird der Text auch innerhalb einer Zelle ersetzt, z. B. „P5“ in „82 NS 50 SCCM P5“."><input type="checkbox" id="frWhole" checked> nur ganze Zelle</label>
       <label><input type="checkbox" id="frCase" checked> Groß-/Kleinschreibung beachten</label></div>
     <div class="btns"><button id="btnFrRun">Alle ersetzen</button><span class="hint" id="frInfo" style="margin:0;align-self:center"></span></div>
+    <div class="sub" title="Neue Spalte aus einer Formel, z. B. Pixel in nm umrechnen, zwei Spalten teilen oder eine Konstante abziehen. Die Formel bleibt gespeichert und wird bei neuen Daten mit gleichen Spaltennamen neu berechnet; die Eingabe bleibt unverändert.">Spalten berechnen</div>
+    <div id="calcs"></div>
+    <div class="btns"><button id="btnAddCalc">+ Spalte berechnen</button></div>
+    <p class="hint">Rechenzeichen + − * / ^ und Klammern; Spalten mit ihrem Namen, mit Leerzeichen oder Klammern im Namen in [eckigen Klammern]; Funktionen sqrt, abs, ln (= log), log10, exp, sin, cos, tan und pi. Beispiele: <i>[x (px)] * 0,25</i> · <i>S / Mo</i> · <i>Energy − 1,5</i>. Die neue Spalte steht danach in allen Auswahllisten.</p>
     <div class="sub">Zeilen filtern</div>
     <div id="filters"></div>
     <div class="btns"><button id="btnAddFilter">+ Filter</button></div>
@@ -324,6 +331,16 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
       <div class="row"><label><input type="checkbox" data-p="hm.annot"> Werte in den Zellen</label></div>
       <div class="row"><span>Nachkommastellen</span><select data-p="hm.dec" data-num="1"><option value="-1">automatisch</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></div>
       <p class="hint">Zeilen = Kategorien der X-Spalte, Spalten = Y-Spalten bzw. Stufen von „Farbe (hue)“, Zellwert = Aggregat (Standard Mittelwert).</p>
+    </div>
+    <div id="mapBox">
+      <div class="sub" title="Wert je Pixel, z. B. eine Elementverteilung aus EDX/EELS: eine Tabelle mit X-Position, Y-Position und einer Spalte je Element. Mehrere Werte-Spalten zeigt Subplots „jede Reihe“ als eigene Panels.">Map</div>
+      <div class="row"><span>Y-Position</span><select data-p="map.y" class="numSel"></select></div>
+      <div class="row"><span>Y-Richtung</span><select data-p="map.origin"><option value="upper">nach unten (wie ein Bild)</option><option value="lower">nach oben (wie ein Diagramm)</option></select></div>
+      <div class="row"><label title="X und Y im gleichen Maßstab: Pixel sind quadratisch, der Plotbereich wird dafür in einer Richtung schmaler (wie imshow mit aspect=&quot;equal&quot;)"><input type="checkbox" data-p="map.aspect"> quadratische Pixel (gleicher Maßstab X/Y)</label></div>
+      <div class="row" id="rowMapScale"><span title="Bei Subplots: jedes Panel nutzt die ganze Farbskala für seine eigenen Werte (Min/Max je Panel), oder alle Panels teilen sich eine Skala vom kleinsten bis zum größten Wert aller Panels – dann sind die Farben direkt vergleichbar">Farbskala Min/Max</span><select data-p="map.scale"><option value="panel">je Panel</option><option value="all">gemeinsam für alle Panels</option></select></div>
+      <div class="row"><span title="Feste Grenzen der Farbskala, gelten für alle Panels; leer = automatisch. Werte außerhalb bekommen die Farbe am Rand">Farbskala von</span><input data-p="map.cmin" placeholder="auto" style="width:60px"><span>bis</span><input data-p="map.cmax" placeholder="auto" style="width:60px"></div>
+      <div class="row" title="leer = Name der Werte-Spalte, ein Leerzeichen = kein Titel"><span>Titel der Farbleiste</span><input data-p="map.cbTitle" placeholder="Name der Werte-Spalte" style="width:130px"></div>
+      <p class="hint">X-Achse = X-Position, Y-Werte = Werte je Pixel. Farben aus der fortlaufenden Palette (Abschnitt Farben); Grenzen der X- und Y-Achse schneiden einen Ausschnitt aus. Pixel in nm umrechnen: unter Daten › Spalten berechnen, z. B. <i>[x (px)] * 0,5</i>.</p>
     </div>
   </details>
 
@@ -702,6 +719,11 @@ const freshP = () => ({
   hist: { binMode: 'fd', bins: 10, width: 1, stat: 'count', multiple: 'layer' },
   box: { fliers: true, inner: 'box', norm: 'area' },
   hm: { annot: true, dec: -1 },
+  // Map (Wert je Pixel): y = Spalte mit der Y-Position, origin 'upper' = y wächst nach unten (wie ein Bild), aspect = quadratische Pixel,
+  // scale 'panel' = Farbskala je Subplot, 'all' = eine für alle Panels; cmin / cmax = feste Grenzen (leer = automatisch);
+  // cbTitle = Titel der Farbleiste ('' = Name der Werte-Spalte, ' ' = keiner)
+  map: { y: '', origin: 'upper', aspect: true, scale: 'panel', cmin: '', cmax: '', cbTitle: '' },
+  calc: [],                                      // berechnete Spalten: [{ name, expr }], in dieser Reihenfolge an die Tabelle gehängt
   roleCol: '',                                   // '' = automatisch erkennen, '-' = aus
   fileCols: 'merge',                             // eigene Messwert-Spalten zusammengeführter Dateien: 'merge' = zu „Wert“, 'separate' = getrennt
   errCols: { mode: 'bounds', hi: '', lo: '' },   // Fehler aus Spalten: Grenzen oder Abstände
@@ -1101,6 +1123,100 @@ function pivotRoles(d, roleName) {
   const header = [...(melt ? ['Kategorie'] : []), ...ids.map(c => c.name), ...roles];
   return [header, ...[...map.values()].map(e => [...e.idv, ...roles.map(ro => e.cells[ro] ?? '')])];
 }
+
+/* ---------- Berechnete Spalten: Formel wie „[x (px)] * 0,25“ oder „S / Mo“ ---------- */
+// Eigener kleiner Formel-Leser (kein eval): + − * / ^, Klammern, Zahlen (Punkt oder Komma), Spalten als Name oder in [ ] bzw. " ",
+// Funktionen und pi. Gerechnet wird je Zeile; fehlt ein Wert oder ist das Ergebnis nicht endlich (z. B. ÷ 0), bleibt die Zelle leer.
+const CALC_FN = { abs: Math.abs, sqrt: Math.sqrt, ln: Math.log, log: Math.log, log10: Math.log10, exp: Math.exp, sin: Math.sin, cos: Math.cos, tan: Math.tan };
+const CALC_PY = { abs: 'np.abs', sqrt: 'np.sqrt', ln: 'np.log', log: 'np.log', log10: 'np.log10', exp: 'np.exp', sin: 'np.sin', cos: 'np.cos', tan: 'np.tan' };
+const CALC_IDENT = /^[A-Za-zÄÖÜäöüßµ_][\wÄÖÜäöüßµ]*/;
+// Name ohne Klammern nutzbar? Sonst in der Formel als [Name]
+const calcRef = n => CALC_IDENT.test(n) && CALC_IDENT.exec(n)[0] === n && !CALC_FN[n.toLowerCase()] && n.toLowerCase() !== 'pi' ? n : `[${n}]`;
+// → { ev(r): Wert der Zeile r oder null, refs: verwendete Spalten, py: pandas-Ausdruck } oder { err: Text }
+function calcCompile(expr, cols) {
+  const src = String(expr ?? '').replace(/[−–]/g, '-').replace(/[×·]/g, '*').replace(/÷/g, '/').replace(/\*\*/g, '^');
+  const lc = n => n.toLowerCase();
+  const colFind = n => { const c = cols.find(c => c.name === n); if (c) return c; const ci = cols.filter(c => lc(c.name) === lc(n)); return ci.length === 1 ? ci[0] : null; };
+  const toks = [];
+  for (let i = 0; i < src.length;) {
+    const ch = src[i], rest = src.slice(i);
+    let m;
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '[' || ch === '"') {
+      const close = src.indexOf(ch === '[' ? ']' : '"', i + 1);
+      if (close < 0) return { err: ch === '[' ? '„]“ fehlt' : 'schließendes „"“ fehlt' };
+      const name = src.slice(i + 1, close).trim(), c = colFind(name);
+      if (!c) return { err: `Spalte „${name}“ gibt es nicht` };
+      toks.push({ k: 'col', c }); i = close + 1; continue;
+    }
+    if ((m = /^(\d+(?:[.,]\d+)?|[.,]\d+)(?:[eE][-+]?\d+)?/.exec(rest))) { const s = m[0].replace(',', '.'); toks.push({ k: 'num', v: +s, s }); i += m[0].length; continue; }
+    if ((m = CALC_IDENT.exec(rest))) {
+      const w = m[0], after = src.slice(i + w.length), fn = /^\s*\(/.test(after) && CALC_FN[lc(w)] ? lc(w) : null, c = !fn && colFind(w);
+      if (fn) toks.push({ k: 'fn', f: fn });
+      else if (c) toks.push({ k: 'col', c });
+      else if (lc(w) === 'pi') toks.push({ k: 'num', v: Math.PI, s: 'np.pi' });
+      else return { err: `„${w}“ ist weder eine Spalte noch eine Funktion` + (/^\s*[(\wÄÖÜäöüßµ]/.test(after) ?' – Spaltennamen mit Leerzeichen oder Klammern in [eckige Klammern] setzen, z. B. [x (px)]' : '') };
+      i += w.length; continue;
+    }
+    if ('+-*/^()'.includes(ch)) { toks.push({ k: 'op', v: ch }); i++; continue; }
+    return { err: `Zeichen „${ch}“ ist nicht erlaubt` };
+  }
+  if (!toks.length) return { err: 'Formel fehlt' };
+  // Rekursiver Abstieg: Summe → Produkt → Vorzeichen → Potenz (rechtsassoziativ, −2^2 = −4 wie in Python) → Zahl, Spalte, Funktion, Klammer
+  let p = 0;
+  const isOp = v => toks[p] && toks[p].k === 'op' && toks[p].v === v;
+  const need = v => { if (!isOp(v)) throw new Error(toks[p] ? `„${v}“ erwartet` : `„${v}“ fehlt am Ende`); p++; };
+  const bin = (a, b, f) => r => { const u = a(r); if (u == null) return null; const v = b(r); return v == null ? null : f(u, v); };
+  const OPF = { '+': (u, v) => u + v, '-': (u, v) => u - v, '*': (u, v) => u * v, '/': (u, v) => u / v, '^': (u, v) => u ** v };
+  const sum = () => { let a = prod(); while (isOp('+') || isOp('-')) { const o = toks[p++].v; a = bin(a, prod(), OPF[o]); } return a; };
+  const prod = () => { let a = unary(); while (isOp('*') || isOp('/')) { const o = toks[p++].v; a = bin(a, unary(), OPF[o]); } return a; };
+  const unary = () => { if (isOp('-')) { p++; const a = unary(); return r => { const u = a(r); return u == null ? null : -u; }; } if (isOp('+')) { p++; return unary(); } return power(); };
+  const power = () => { const a = atom(); if (isOp('^')) { p++; return bin(a, unary(), OPF['^']); } return a; };
+  const atom = () => {
+    const t = toks[p];
+    if (!t) throw new Error('Formel endet zu früh');
+    p++;
+    if (t.k === 'num') return () => t.v;
+    if (t.k === 'col') { if (t.c.type !== 'num') throw new Error(`Spalte „${t.c.name}“ enthält keine Zahlen`); return r => t.c.val[r]; }
+    if (t.k === 'fn') { need('('); const a = sum(), F = CALC_FN[t.f]; need(')'); return r => { const u = a(r); return u == null ? null : F(u); }; }
+    if (t.v === '(') { const a = sum(); need(')'); return a; }
+    throw new Error(`„${t.v}“ an dieser Stelle nicht erwartet`);
+  };
+  let f;
+  try { f = sum(); if (p < toks.length) throw new Error(`„${toks[p].k === 'col' ? toks[p].c.name : toks[p].v ?? toks[p].f}“ an dieser Stelle nicht erwartet (Rechenzeichen vergessen?)`); }
+  catch (e) { return { err: e.message }; }
+  const refs = [...new Set(toks.filter(t => t.k === 'col').map(t => t.c.name))];
+  // pandas: Spalten als df["…"], ^ als **; Vorzeichen (vorne, nach „(“ oder einem Rechenzeichen) ohne Leerzeichen
+  const py = toks.map((t, j) => {
+    if (t.k === 'col') return `df[${JSON.stringify(t.c.name)}]`;
+    if (t.k === 'num') return t.s;
+    if (t.k === 'fn') return CALC_PY[t.f];
+    const q = toks[j - 1], sign = (t.v === '-' || t.v === '+') && (!q || (q.k === 'op' && q.v !== ')'));
+    return sign || t.v === '(' || t.v === ')' ? t.v : ` ${t.v === '^' ? '**' : t.v} `;
+  }).join('');
+  return { ev: r => { const v = f(r); return v != null && isFinite(v) ? v : null; }, refs, py };
+}
+// Berechnete Spalten an die Tabelle hängen (in ihrer Reihenfolge; spätere dürfen frühere verwenden). calcInfo[i]: Ergebnis oder Fehler
+let calcInfo = [];
+function applyCalc(d) {
+  calcInfo = [];
+  if (!P.calc.length || !d.cols.length) return d;
+  const cols = [...d.cols], dec = (cols.find(c => c.type === 'num') || {}).dec === ',' ? ',' : '.';
+  for (const k of P.calc) {
+    const name = String(k.name || '').trim();
+    if (!String(k.expr || '').trim()) { calcInfo.push({ empty: true }); continue; }
+    if (!name) { calcInfo.push({ err: 'Name der neuen Spalte fehlt' }); continue; }
+    if (cols.some(c => c.name === name)) { calcInfo.push({ err: `Eine Spalte „${name}“ gibt es schon – bitte einen anderen Namen wählen` }); continue; }
+    const f = calcCompile(k.expr, cols);
+    if (f.err) { calcInfo.push({ err: f.err }); continue; }
+    const val = Array.from({ length: d.n }, (_, r) => f.ev(r));
+    const raw = val.map(v => v == null ? '' : dec === ',' ? String(r12(v)).replace('.', ',') : String(r12(v)));
+    const n = val.filter(v => v != null).length;
+    cols.push({ name, type: 'num', auto: 'num', raw, val, dec, pct: false, bad: 0, calc: true, expr: k.expr, refs: f.refs, py: f.py });
+    calcInfo.push({ ok: true, n, miss: d.n - n });
+  }
+  return { ...d, cols };
+}
 // Fehler-Spalten anhand der Namen vermuten: zuerst Grenzen (Upper/Lower), dann Abstände (Error +/−), dann symmetrisch (SD, SE …)
 function guessErrCols(d) {
   const num = d.cols.filter(c => c.type === 'num').map(c => c.name), f = re => num.find(n => re.test(n)) || '';
@@ -1310,7 +1426,7 @@ function trendEqText(tr, sig) {
 const TYPE_INFO = {
   line: { label: 'Linie', xy: true }, scatter: { label: 'Punkte', xy: true }, linept: { label: 'Linie + Punkte', xy: true },
   bar: { label: 'Balken', cat: true }, area: { label: 'Fläche', xy: true }, hist: { label: 'Histogramm' },
-  box: { label: 'Boxplot', cat: true }, violin: { label: 'Violin', cat: true }, heatmap: { label: 'Heatmap', cat: true }
+  box: { label: 'Boxplot', cat: true }, violin: { label: 'Violin', cat: true }, heatmap: { label: 'Heatmap', cat: true }, map: { label: 'Map' }
 };
 const colByName = n => D.cols.find(c => c.name === n) || null;
 const colLabel = n => n === VAR ? 'Variable' : n;
@@ -1369,11 +1485,11 @@ function spec() {
   let x = P.x === VAR ? (multi ? VAR : '') : colByName(P.x) ? P.x : '';
   if (t === 'hist') x = '';
   const m = { hue: ok(P.hue) ? P.hue : '', style: ok(P.style) ? P.style : '', size: ok(P.size) ? P.size : '', extra: '' };
-  if (['bar', 'area', 'hist', 'box', 'violin', 'heatmap'].includes(t)) m.size = '';
-  if (t === 'heatmap') m.style = '';
+  if (['bar', 'area', 'hist', 'box', 'violin', 'heatmap', 'map'].includes(t)) m.size = '';
+  if (t === 'heatmap' || t === 'map') m.style = '';
   if (!x && multi && ['bar', 'box', 'violin'].includes(t)) x = VAR;
   if (multi && x !== VAR && ![m.hue, m.style, m.size].includes(VAR)) {
-    if (!m.hue) m.hue = VAR; else if (!m.style && t !== 'heatmap') m.style = VAR; else m.extra = VAR;
+    if (!m.hue) m.hue = VAR; else if (!m.style && t !== 'heatmap' && t !== 'map') m.style = VAR; else m.extra = VAR;
   }
   const xc = x && x !== VAR ? colByName(x) : null;
   const xCat = t !== 'hist' && (!!TYPE_INFO[t].cat || x === VAR || !xc || xc.type === 'cat');
@@ -1500,6 +1616,9 @@ function pipeline() {
   const hueNum = dims.hue && dims.hue.kind === 'num' ? dims.hue : null, sizeNum = dims.size && dims.size.kind === 'num' ? dims.size : null;
   const total = recs.length;
   const srcC = sp.countMode || t === 'hist' ? null : colByName(SRC_COL);
+  const myc = t === 'map' ? mapYCol() : null;
+  if (t === 'map' && !myc) out.notes.push('Map: bitte unter „Map“ die Spalte mit der Y-Position wählen');
+  if (t === 'map' && sp.xCat) out.notes.push('Map: die X-Position muss eine Zahlenspalte sein');
   for (const g of gl) {
     // Reihen ganz ohne Werte (z. B. Datei × Y-Spalte, die es in dieser Datei nicht gibt) weder zeichnen noch in die Legende
     if (!sp.countMode && g.recs.every(rc => rc.y == null)) continue;
@@ -1520,6 +1639,9 @@ function pipeline() {
         if (t === 'violin') p.kde = vs.length > 1 ? kde(vs) : null;
         s.pts.push(p);
       }
+    } else if (t === 'map') {
+      // je Zeile ein Pixel an (X, Y-Position); doppelte Positionen: der letzte Wert gilt
+      if (myc && !sp.xCat) for (const rc of g.recs) { const my = myc.val[rc.r]; if (rc.x != null && my != null) s.pts.push({ x: rc.x, xl: rc.xl, my, y: rc.y, n: 1, r: rc.r }); }
     } else if (agg === 'none') {
       for (const rc of g.recs) {
         const x = sp.xCat ? catIdx.get(rc.xl) : rc.x;
@@ -1574,6 +1696,79 @@ function pipeline() {
   }
   styleSeries(out);
   return out;
+}
+
+/* ---------- Map: Wert je Pixel auf einem regelmäßigen Raster ---------- */
+// Spalte mit der Y-Position (gewählt und eine Zahlenspalte), sonst null
+const mapYCol = () => { const c = colByName(P.map.y); return c && c.type === 'num' ? c : null; };
+// Y-Position raten: Name beginnt mit „y“, sonst die erste Zahlenspalte, die weder X noch ein Wert ist
+function guessMapY() {
+  const nums = D.cols.filter(c => c.type === 'num' && c.name !== P.x);
+  return (nums.find(c => /^y(\b|[\s_(])/i.test(c.name)) || nums.find(c => !P.ys.includes(c.name)) || {}).name || '';
+}
+// Auf Map umschalten: Y-Position wählen und aus den Werten nehmen; mehrere Werte-Spalten → je Reihe ein Panel
+// (breite Maps untereinander, sonst nebeneinander)
+function mapInit() {
+  if (!mapYCol()) P.map.y = guessMapY();
+  P.ys = P.ys.filter(n => n !== P.map.y && n !== P.x);
+  if (!P.ys.length) P.ys = D.cols.filter(c => c.type === 'num' && c.name !== P.x && c.name !== P.map.y).map(c => c.name).slice(0, 8);
+  if (P.ys.length > 1 && !P.facet.by) {
+    const xc = colByName(P.x), yc = mapYCol(), nu = c => c ? new Set(c.val.filter(v => v != null)).size : 1;
+    P.facet.by = '@series';
+    P.facet.cols = nu(xc) > 1.5 * nu(yc) ? 1 : Math.min(P.ys.length, 3);
+  }
+  seriesSig = '';
+}
+// Raster aus den Positionen aller Reihen: Schrittweite = kleinster Abstand benachbarter Werte; null ohne Punkte oder bei mehr als 4 Mio. Zellen
+function mapGrid(list) {
+  const ax = k => {
+    const u = [...new Set(list.flatMap(s => s.pts.map(p => p[k])).filter(v => v != null && isFinite(v)))].sort((a, b) => a - b);
+    if (!u.length) return null;
+    const span = u[u.length - 1] - u[0];
+    let d = Infinity;
+    for (let i = 1; i < u.length; i++) { const q = u[i] - u[i - 1]; if (q > span * 1e-9) d = Math.min(d, q); }
+    if (!isFinite(d) || d <= 0) d = 1;
+    return { lo: u[0], hi: u[u.length - 1], d, n: Math.round(span / d) + 1, cnt: u.length };
+  };
+  const gx = ax('x'), gy = ax('my');
+  return gx && gy && gx.n * gy.n <= 4e6 ? { gx, gy } : null;
+}
+// Werte einer Reihe als Raster (Zeile j = j-te Y-Position von unten gezählt), leere Zellen NaN
+function mapCells(s, g) {
+  const v = new Float64Array(g.gx.n * g.gy.n).fill(NaN);
+  for (const p of s.pts) {
+    if (p.y == null) continue;
+    const i = Math.round((p.x - g.gx.lo) / g.gx.d), j = Math.round((p.my - g.gy.lo) / g.gy.d);
+    if (i >= 0 && i < g.gx.n && j >= 0 && j < g.gy.n) v[j * g.gx.n + i] = p.y;
+  }
+  return v;
+}
+// Raster als PNG (Daten-URL). Jede Zelle wird k × k Bildpunkte groß, damit sie auch beim Vergrößern scharf bleibt;
+// flip: erste Zeile unten. Die letzten Bilder werden zwischengespeichert (Vorschau zeichnet oft neu).
+const mapImgCache = new Map();
+function mapImage(vals, nx, ny, cmin, cmax, flip) {
+  let h = 2166136261;
+  for (let i = 0; i < vals.length; i++) h = Math.imul(h ^ (isFinite(vals[i]) ? Math.round(vals[i] * 1e6) | 0 : 7), 16777619);
+  const key = [nx, ny, cmin, cmax, flip, S.seqPal, S.seqRev, h >>> 0].join('|');
+  if (mapImgCache.has(key)) return mapImgCache.get(key);
+  const k = Math.max(1, Math.min(32, Math.floor(1024 / Math.max(nx, ny)))), W = nx * k, H = ny * k;
+  const lut = Array.from({ length: 256 }, (_, i) => rgbOf(seqColor(i / 255)));
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'), img = g.createImageData(W, H), d = img.data, span = cmax - cmin || 1;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const v = vals[j * nx + i];
+    if (!isFinite(v)) continue;
+    const [r, gg, b] = lut[clamp(Math.round((v - cmin) / span * 255), 0, 255)], row = flip ? ny - 1 - j : j;
+    for (let a = 0; a < k; a++) {
+      let o = ((row * k + a) * W + i * k) * 4;
+      for (let c = 0; c < k; c++, o += 4) { d[o] = r; d[o + 1] = gg; d[o + 2] = b; d[o + 3] = 255; }
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const url = cv.toDataURL('image/png');
+  mapImgCache.set(key, url);
+  if (mapImgCache.size > 24) mapImgCache.delete(mapImgCache.keys().next().value);
+  return url;
 }
 
 /* ---------- Subplots (Facetten) ---------- */
@@ -2228,14 +2423,16 @@ function makeAxis(o) {
     }
     return ax;
   }
-  ax.f = v => (v - o.d0) / (o.d1 - o.d0);
-  ax.inv = fr => o.d0 + fr * (o.d1 - o.d0);
+  ax.f = v => { const r = (v - o.d0) / (o.d1 - o.d0); return o.rev ? 1 - r : r; };
+  ax.inv = fr => o.d0 + (o.rev ? 1 - fr : fr) * (o.d1 - o.d0);
   if (o.kind === 'date') {
     const dt = dateTicks(o.d0, o.d1, nb);
     ax.ticks = dt.ticks.map((v, i) => ({ v, label: dateLabel(v, dt.kind, o.dateFmt, i === 0) }));
     return ax;
   }
-  const { ticks, step } = niceTicks(o.d0, o.d1, nb, o.step);
+  let { ticks, step } = niceTicks(o.d0, o.d1, nb, o.step);
+  // Map mit ganzzahligem Raster (Pixel): Ticks nur auf Pixelpositionen, z. B. Schritt 2 statt 2,5
+  if (o.unit > 0 && !(o.step > 0) && Math.abs(step / o.unit - Math.round(step / o.unit)) > 1e-9) ({ ticks, step } = niceTicks(o.d0, o.d1, nb, Math.max(1, Math.floor(step / o.unit)) * o.unit));
   const dec = o.dec >= 0 ? o.dec : decOf(step);
   ax.ticks = ticks.map(v => ({ v, label: fmtNum(Math.abs(v) < step * 1e-9 ? 0 : v, dec, o.sci) }));
   if (o.minor) {
@@ -2312,6 +2509,7 @@ function buildPlot(res, preview) {
 
   /* --- 1. Marken in Datenkoordinaten (c = Kategorie/X, v = Wert) --- */
   const marks = [], vVals = { y: [], y2: [] }, xVals = [];
+  let mapG = null, mapS = null, mapC = null, mapCAll = null;   // Map: Raster, gezeichnete Reihe, Farbskala, Wertebereich aller Reihen
   let sticky = { y: null, y2: null };
   const base = isFinite(+P.bar.base) ? +P.bar.base : 0;
   const nCat = res.cats.length;
@@ -2370,6 +2568,25 @@ function buildPlot(res, preview) {
     }));
   } else if (t === 'heatmap') {
     vis.forEach(s => s.pts.forEach(p => { if (p.y != null) vVals.y.push(p.y); }));
+  } else if (t === 'map') {
+    // gemeinsames Raster aller sichtbaren Reihen (gleiche Achsen in allen Panels); gezeichnet wird die erste,
+    // weitere Reihen zeigen Subplots „jede Reihe“
+    mapG = mapGrid(vis);
+    if (!mapG && vis.some(s => s.pts.length)) notes.push('Map: zu viele Zellen – die Positionen bilden kein regelmäßiges Raster');
+    mapS = mapG ? vis.find(s => s.pts.length) || null : null;
+    if (mapS && !res.measure && vis.filter(s => s.pts.length).length > 1) notes.push(`Map: mehrere Reihen, gezeichnet ist nur „${plainRich(mapS.legend)}“ – unter Subplots „jede Reihe“ wählen, um alle zu sehen`);
+    const all = vis.flatMap(s => s.pts.map(p => p.y)).filter(v => v != null && isFinite(v));
+    if (all.length) mapCAll = [minOf(all), maxOf(all)];
+    if (mapS) {
+      const own = mapS.pts.map(p => p.y).filter(v => v != null && isFinite(v));
+      let lo = parseUser(P.map.cmin), hi = parseUser(P.map.cmax);
+      if (lo == null) lo = dom.c ? dom.c[0] : own.length ? minOf(own) : 0;
+      if (hi == null) hi = dom.c ? dom.c[1] : own.length ? maxOf(own) : 1;
+      if (!(hi > lo)) hi = lo + (Math.abs(lo) || 1) * 1e-6;
+      const tt = P.map.cbTitle || '';
+      mapC = { min: lo, max: hi, title: tt === '' ? mapS.legend : tt.trim() === '' ? '' : tt, date: false };
+      for (const p of mapS.pts) if (p.y != null) vVals.y.push(p.y);
+    }
   } else {
     // Linie, Punkte, Fläche (ggf. gestapelt)
     const stack = t === 'area' && P.bar.mode !== 'dodge';
@@ -2427,7 +2644,7 @@ function buildPlot(res, preview) {
   }
 
   /* --- 2. Achsen festlegen --- */
-  const useY2 = vis.some(s => s.look.axis === 'y2') && t !== 'heatmap';
+  const useY2 = vis.some(s => s.look.axis === 'y2') && t !== 'heatmap' && t !== 'map';
   const ysName = sp.ys.length === 1 ? sp.ys[0] : 'Wert';
   const valTitle = sp.countMode ? (P.bar.stat === 'percent' ? 'Prozent' : 'Anzahl') : t === 'hist' ? { count: 'Anzahl', density: 'Dichte', percent: 'Prozent' }[P.hist.stat]
     : (t === 'bar' || t === 'area') && P.bar.mode === 'stack100' ? 'Anteil (%)' : ysName + (res.series.some(s => s.norm != null) ? ' (normiert)' : '');
@@ -2445,6 +2662,17 @@ function buildPlot(res, preview) {
     const hl = res.dims.hue ? vis.map(s => s.legend) : vis.map(s => s.legend);
     roles = { x: { kind: 'cat', cats: hl, d0: -0.5, d1: hl.length - 0.5 }, y: { ...catAxis(true) },
       xTitle: res.dims.hue && sp.m.hue !== VAR ? colLabel(sp.m.hue) : '', yTitle: catTitle };
+  } else if (t === 'map') {
+    // Achsen genau bis zum Rand der äußeren Pixel; Y wahlweise nach unten wie ein Bild (imshow, origin="upper")
+    const g = mapG, ext = (a, k) => g ? [g[a].lo - g[a].d / 2, g[a].hi + g[a].d / 2] : [0, 1];
+    const lim = (pre, [a, b]) => {
+      const lo = dom[pre] ? dom[pre][0] : parseUser(S[pre + 'Min']) ?? a, hi = dom[pre] ? dom[pre][1] : parseUser(S[pre + 'Max']) ?? b;
+      return hi > lo ? [lo, hi] : [lo - 0.5, lo + 0.5];
+    };
+    const [xa, xb] = lim('x', ext('gx')), [ya, yb] = lim('y', ext('gy'));
+    roles = { x: { kind: 'lin', d0: xa, d1: xb, dec: S.xDec, sci: S.xSci, step: parseUser(S.xStep), nTicks: S.xTicks, unit: g && Number.isInteger(g.gx.d) ? g.gx.d : 0 },
+      y: { kind: 'lin', d0: ya, d1: yb, rev: P.map.origin === 'upper', dec: S.yDec, sci: S.ySci, step: parseUser(S.yStep), nTicks: S.yTicks, unit: g && Number.isInteger(g.gy.d) ? g.gy.d : 0 },
+      xTitle: catTitle, yTitle: P.map.y || '' };
   } else if (horiz) {
     roles = { x: valAxis(vVals.y, 'x', sticky.y), y: catAxis(true), xTitle: valTitle, yTitle: catTitle };
   } else if (TYPE_INFO[t].cat || sp.xCat) {
@@ -2474,10 +2702,11 @@ function buildPlot(res, preview) {
       trendLeg.push({ label: lab, h: one });
     }
   }
-  const leg = S.legendPos !== 'none' && t !== 'heatmap' ? legendModel(res.legRes || res, preview, trendLeg) : null;
+  const leg = S.legendPos !== 'none' && t !== 'heatmap' && t !== 'map' ? legendModel(res.legRes || res, preview, trendLeg) : null;
   const hueNum = res.dims.hue && res.dims.hue.kind === 'num' ? res.dims.hue : null;
   let cbar = null;
   if (t === 'heatmap' && vVals.y.length) { const [a, b] = [minOf(vVals.y), maxOf(vVals.y)]; cbar = { min: a, max: b > a ? b : a + 1, title: ysName, date: false }; }
+  else if (t === 'map') cbar = mapC;
   else if (hueNum) cbar = { min: hueNum.min, max: hueNum.max, title: legT('hue', hueNum.label), date: !!hueNum.isDate };
 
   /* --- 4. Layout: Ränder aus Textmaßen --- */
@@ -2540,6 +2769,14 @@ function buildPlot(res, preview) {
     const bot = bottom - bottomRes - (xLabH + tickOut + tickPad + (xTB ? xTB.h + labelPad : 0));
     rect = { x0: left, x1: Math.max(left + 20, right - (useY2 ? 0 : F.tick.px * 0.2)), y0: top + (AX.y.kind === 'cat' ? 0 : F.tick.px * 0.6), y1: Math.max(top + 20, bot) };
   }
+  // Map mit gleichem Maßstab für X und Y: Plotbereich in einer Richtung verkleinern und mittig setzen (wie imshow, aspect="equal")
+  if (t === 'map' && P.map.aspect && mapG) {
+    const dw = roles.x.d1 - roles.x.d0, dh = roles.y.d1 - roles.y.d0, w0 = rect.x1 - rect.x0, h0 = rect.y1 - rect.y0;
+    if (h0 / w0 > dh / dw) { const h = w0 * dh / dw, c = (rect.y0 + rect.y1) / 2; rect = { ...rect, y0: c - h / 2, y1: c + h / 2 }; }
+    else { const w = h0 * dw / dh, c = (rect.x0 + rect.x1) / 2; rect = { ...rect, x0: c - w / 2, x1: c + w / 2 }; }
+    AX.x = makeAxis({ ...roles.x, len: rect.x1 - rect.x0, tickPt: S.tickSize * cf, vertical: false, minor: S.minor });
+    AX.y = makeAxis({ ...roles.y, len: rect.y1 - rect.y0, tickPt: S.tickSize * cf, vertical: true, minor: S.minor });
+  }
   const pw = rect.x1 - rect.x0, ph = rect.y1 - rect.y0;
   // Freie Legende: Lage als Anteil des Plotbereichs. Ragt sie aus der Abbildung, wächst das Bild auf dieser Seite und der Plot
   // bleibt gleich groß; bei manuellen Rändern bleibt sie im Bild
@@ -2570,7 +2807,7 @@ function buildPlot(res, preview) {
   if (!S.plotTransparent) out.push(el('rect', { x: rect.x0, y: rect.y0, width: pw, height: ph, fill: S.plotBg }));
 
   // Gitter
-  if (S.grid !== 'none' && t !== 'heatmap') {
+  if (S.grid !== 'none' && t !== 'heatmap' && t !== 'map') {
     const g = [], gw = lw(S.gridW), gd = S.gridStyle === 'solid' ? null : dashArr(S.gridStyle, gw);
     const line = (a, b, w) => g.push(el('path', { d: pathD([a, b]), stroke: S.gridColor, 'stroke-width': w, 'stroke-dasharray': gd, fill: 'none' }));
     if (S.grid === 'both') {
@@ -2673,6 +2910,22 @@ function buildPlot(res, preview) {
       }
       if (preview) hits.push({ rect: [x, y, cw, chh], sk: s.key, tip: `${p.xl} · ${s.legend}\n${valTitle}: ${fmtNum(r12(p.y), -1)}` + (p.n > 1 ? `\nn = ${p.n}` : '') });
     }));
+  }
+
+  // Map: Werte als Bild, eine Zelle je Pixel (in Mess-Durchläufen der Subplots nicht nötig)
+  if (t === 'map' && mapS && cbar && !res.measure) {
+    const g = mapG, nx = g.gx.n, ny = g.gy.n, vals = mapCells(mapS, g);
+    const xa = X(g.gx.lo - g.gx.d / 2), xb = X(g.gx.hi + g.gx.d / 2), ya = Y(g.gy.lo - g.gy.d / 2), yb = Y(g.gy.hi + g.gy.d / 2);
+    const flip = ya > yb, box = [Math.min(xa, xb), Math.min(ya, yb), Math.abs(xb - xa), Math.abs(yb - ya)];
+    body.push(el('image', { x: box[0], y: box[1], width: box[2], height: box[3], preserveAspectRatio: 'none', 'xmlns:xlink': 'http://www.w3.org/1999/xlink',
+      'xlink:href': mapImage(vals, nx, ny, cbar.min, cbar.max, flip), 'image-rendering': 'optimizeSpeed', style: 'image-rendering:pixelated' }));
+    if (preview) {
+      const vName = mapS.legend, yPos = P.map.y || 'y', xPos = catTitle || 'x';
+      hits.push({ rect: box, tipAt: (fx, fy) => {
+        const i = clamp(Math.floor(fx * nx), 0, nx - 1), r = clamp(Math.floor(fy * ny), 0, ny - 1), j = flip ? ny - 1 - r : r, v = vals[j * nx + i];
+        return `${xPos}: ${fmtNum(r12(g.gx.lo + i * g.gx.d), -1)}\n${yPos}: ${fmtNum(r12(g.gy.lo + j * g.gy.d), -1)}\n${vName}: ${isFinite(v) ? fmtNum(r12(v), -1) : '–'}`;
+      } });
+    }
   }
 
   // Linien, Flächen, Bänder, Fehlerbalken, Marker
@@ -2965,8 +3218,9 @@ function buildPlot(res, preview) {
   // Für Subplots: Inhalt ohne äußeres <svg>, Achsenbereiche, Drehung der X-Beschriftung, Achsentitel, Trendlinien-Einträge
   const dm = r => r && r.kind !== 'cat' ? [r.d0, r.d1] : null;
   return { svg, W: W2, H: H2, ox: -grow.l, oy: -grow.t, grown: W2 !== W || H2 !== H, hits, rect, notes, geo, annGeo, regions, yDom,
-    inner: (defs.length ? `<defs>${defs.join('')}</defs>` : '') + out.join(''), doms: { x: dm(roles.x), y: dm(roles.y), y2: dm(roles.y2) },
-    rotX: rot.x, axT: axTitle, trendLeg, useY2, panelBox };
+    inner: (defs.length ? `<defs>${defs.join('')}</defs>` : '') + out.join(''), doms: { x: dm(roles.x), y: dm(roles.y), y2: dm(roles.y2), c: mapCAll },
+    mapAR: t === 'map' && mapG ? (roles.y.d1 - roles.y.d0) / (roles.x.d1 - roles.x.d0) : null,
+    rotX: rot.x, axT: axTitle, trendLeg, useY2, panelBox, cbar };
 }
 // Teilbild-Buchstabe, z. B. (a): in einer Ecke der Abbildung (0…W, 0…H) oder des Plotbereichs rect, Abstand vom Rand
 // waagerecht/senkrecht in pt (negativ = nach außen). Bei Subplots einmal für die ganze Abbildung, rect = erstes Panel.
@@ -3014,10 +3268,11 @@ function facetPlot(res, preview) {
   const titleOf = (k, auto) => S[k] === '' ? auto : S[k].trim() === '' ? '' : S[k];
   try {
     // 1. Ganzes Bild einmal ohne Ausgabe: gemeinsame Achsenbereiche, Achsentitel, Trendlinien-Einträge, Hinweise
-    probe = buildPlot({ ...res, series: allSeries, noAnn: true }, false);
+    probe = buildPlot({ ...res, series: allSeries, noAnn: true, measure: true }, false);
     notes.push(...probe.notes);
     if (fo.sharex && probe.doms.x) dom.x = probe.doms.x;
     if (fo.sharey) { if (probe.doms.y) dom.y = probe.doms.y; if (probe.doms.y2) dom.y2 = probe.doms.y2; }
+    if (res.sp.t === 'map' && P.map.scale === 'all' && probe.doms.c) dom.c = probe.doms.c;   // Map: eine Farbskala für alle Panels
     // Eigene Y-Achsentitel: dann trägt jedes Panel seinen Titel selbst (ohne eigenen: der gemeinsame), statt eines Titels für alle
     const ownY = panels.some(p => facetCfg(p.id).yTitle), y0 = { yTitle: S.yTitle, yMin: S.yMin, yMax: S.yMax };
     const panelS = p => { const c = facetCfg(p.id), own = !fo.sharey;
@@ -3032,7 +3287,8 @@ function facetPlot(res, preview) {
     const xTB = axX ? textBlock(axX, lblPt, S.labelBold, false, W) : null, yTB = axY ? textBlock(axY, lblPt, S.labelBold, false, H) : null;
     const legFont = fontObj(S.legendSize * cf, S.legendBold);
     const outPos = S.legendPos === 'outR' || S.legendPos === 'outB';
-    if (outPos) {
+    if (res.sp.t === 'map') { /* Map: keine Legende, jedes Panel hat seine Farbleiste */ }
+    else if (outPos) {
       const leg = legendModel(legRes, preview, probe.trendLeg || []);
       if (leg) legOut = { leg, box: legendLayout(leg, legFont, cf) };
     } else if (S.legendPos !== 'none') {
@@ -3048,7 +3304,7 @@ function facetPlot(res, preview) {
     const cw0 = Math.max(60, (W - rightRes) / nc), ch0 = Math.max(50, (H - head - foot) / nr);
     panels.forEach((p, i) => {
       setS({ figW: cw0, figH: ch0, ...panelS(p) });
-      const b = buildPlot({ ...res, series: p.series, dom, idPfx: 'q', noAnn: true }, false);
+      const b = buildPlot({ ...res, series: p.series, dom, idPfx: 'q', noAnn: true, measure: true }, false);
       mL = Math.max(mL, b.rect.x0); mR = Math.max(mR, b.W - b.rect.x1); mT = Math.max(mT, b.rect.y0); mB = Math.max(mB, b.H - b.rect.y1);
       rotX = Math.max(rotX, b.rotX); y2 = y2 || b.useY2;
     });
@@ -3061,9 +3317,16 @@ function facetPlot(res, preview) {
     for (let c = 0; c < nc; c++) { ml[c] = Math.ceil(c === 0 ? L0 : fo.sharey && !ownY ? 0 : mL); mr[c] = Math.ceil(c === nc - 1 ? R0 : gp + (y2 ? mR : 0)); }
     for (let r = 0; r < nr; r++) { mt[r] = Math.ceil((r === 0 ? T0 : gp + (fo.sharex && pTH ? tickOut : 0)) + pTH); mb[r] = Math.ceil(r === nr - 1 ? B0 : fo.sharex ? 0 : mB); }
     const sum = a => a.reduce((x, y) => x + y, 0);
-    const pw = Math.max(20, Math.floor((W - rightRes - sum(ml) - sum(mr)) / nc));
-    const ph = Math.max(20, Math.floor((H - head - foot - sum(mt) - sum(mb)) / nr));
-    const cx = c => sum(ml.slice(0, c)) + sum(mr.slice(0, c)) + c * pw, cy = r => head + sum(mt.slice(0, r)) + sum(mb.slice(0, r)) + r * ph;
+    let pw = Math.max(20, Math.floor((W - rightRes - sum(ml) - sum(mr)) / nc));
+    let ph = Math.max(20, Math.floor((H - head - foot - sum(mt) - sum(mb)) / nr));
+    // Map mit quadratischen Pixeln: Panels gleich in der passenden Form, das ganze Raster mittig (Titel bleiben an ihren Panels)
+    let offX = 0, offY = 0;
+    if (res.sp.t === 'map' && P.map.aspect && probe.mapAR > 0) {
+      const ar = probe.mapAR;
+      if (ph > pw * ar) { const h = Math.max(20, Math.floor(pw * ar)); offY = Math.floor(nr * (ph - h) / 2); ph = h; }
+      else { const w2 = Math.max(20, Math.floor(ph / ar)); offX = Math.floor(nc * (pw - w2) / 2); pw = w2; }
+    }
+    const cx = c => offX + sum(ml.slice(0, c)) + sum(mr.slice(0, c)) + c * pw, cy = r => head + offY + sum(mt.slice(0, r)) + sum(mb.slice(0, r)) + r * ph;
 
     // 3. Panels zeichnen
     if (!keep.transparent) out.push(el('rect', { x: 0, y: 0, width: W, height: H, fill: S.bg }));
@@ -3076,7 +3339,7 @@ function facetPlot(res, preview) {
       const b = buildPlot({ ...res, series: p.series, dom, idPfx: `p${i}_`, noAnn: true, hideX, hideY, rotX, legRes: i === legPanel ? legRes : null }, preview);
       built.push({ b, x0, y0 });
       out.push(`<g transform="translate(${f2(x0)} ${f2(y0)})">${b.inner}</g>`);
-      if (fo.titles && p.title) out.push(svgText(x0 + ml[c] + pw / 2, y0 + mt[r] - pTH / 2 + baselineOff(pTitleF), p.title, pTitleF, tc, 'middle'));
+      if (fo.titles && p.title) out.push(svgText(x0 + (b.rect.x0 + b.rect.x1) / 2, y0 + b.rect.y0 - pTH / 2 + baselineOff(pTitleF), p.title, pTitleF, tc, 'middle'));
       for (const h of b.hits) hits.push(h.rect ? { ...h, rect: [h.rect[0] + x0, h.rect[1] + y0, h.rect[2], h.rect[3]] } : { ...h, x: h.x + x0, y: h.y + y0 });
       for (const g of b.regions) regions.push({ ...g, box: [g.box[0] + x0, g.box[1] + y0, g.box[2], g.box[3]] });
       for (const t of b.notes) if (!notes.includes(t)) notes.push(t);
@@ -3085,7 +3348,7 @@ function facetPlot(res, preview) {
     for (const k in keep) delete keep[k];
 
     // 4. Gemeinsame Beschriftung: Achsentitel über das ganze Raster, Titel, Fußnote, Legende außen
-    const gx0 = ml[0], gx1 = cx(nc - 1) + ml[nc - 1] + pw, gy0 = cy(0) + mt[0], gy1 = cy(nr - 1) + mt[nr - 1] + ph;
+    const gx0 = cx(0) + ml[0], gx1 = cx(nc - 1) + ml[nc - 1] + pw, gy0 = cy(0) + mt[0], gy1 = cy(nr - 1) + mt[nr - 1] + ph;
     if (xTB) {
       const yb = cy(nr - 1) + mt[nr - 1] + ph + mb[nr - 1] - (manual ? labelPad : pad) - xTB.h;
       out.push(`<g${editAttr('xTitle')}>${svgBlock(xTB, gx0, gx1 - gx0, yb, 'center', tc)}</g>`);
@@ -3132,7 +3395,7 @@ function facetPlot(res, preview) {
     const lp = legPanel >= 0 && built[legPanel] ? built[legPanel] : b0, lr = lp.b.rect;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${f2(W * 0.75)}pt" height="${f2(H * 0.75)}pt" viewBox="0 0 ${W} ${H}">` + out.join('') + '</svg>';
     return { svg, W, H, ox: 0, oy: 0, grown: false, hits, rect: { x0: lr.x0 + lp.x0, x1: lr.x1 + lp.x0, y0: lr.y0 + lp.y0, y1: lr.y1 + lp.y0 }, notes, geo, annGeo, regions,
-      yDom: fo.sharey ? probe.yDom : null, facet: { n, nr, nc }, panelBox: pl ? pl.box : null };
+      yDom: fo.sharey ? probe.yDom : null, facet: { n, nr, nc }, panelBox: pl ? pl.box : null, cbars: built.map(q => q.b.cbar) };
   } finally { for (const k in keep) S[k] = keep[k]; }
 }
 
@@ -3436,8 +3699,10 @@ function rebuildData() {
   fileMerge = mergeFileCols(D);
   $('#rowFileCols').hidden = !fileMerge;
   if (fileMerge && P.fileCols !== 'separate') D = buildData(fileMerge.rows, true);
+  D = applyCalc(D);   // berechnete Spalten (neues Objekt: D0 bleibt die Tabelle wie eingegeben)
   fixSelection();
   buildDataPanel();
+  buildCalcs();
   fillFrCols();
   buildColumnSelects();
   syncUI();
@@ -3466,6 +3731,7 @@ function fixSelection() {
   }
   if (P.err === 'cols') for (const k of ['hi', 'lo']) if (P.errCols[k] && !names.includes(P.errCols[k])) P.errCols[k] = '';
   for (const k of ['hue', 'style', 'size']) if (P[k] && !valid(P[k])) P[k] = '';
+  if (P.type === 'map') { if (!mapYCol()) P.map.y = guessMapY(); P.ys = P.ys.filter(n => n !== P.map.y); }
   // Zusammengelegte Messwerte ohne Farbe würden alle Dateien zu einer Linie verbinden
   if (fileMerge && P.fileCols !== 'separate' && ![P.hue, P.style, P.size].includes(SRC_COL) && (!P.hue || P.hue === VAR)) P.hue = SRC_COL;
   P.filters = P.filters.filter(f => names.includes(f.col));
@@ -3479,6 +3745,7 @@ function buildDataPanel() {
   if (!cols.length) { $('#preview').innerHTML = ''; $('#dataInfo').textContent = 'Keine Tabelle gefunden.'; buildFilters(); return; }
   const n = Math.min(8, D.n);
   let h = '<table><tr>' + cols.map(c => {
+    if (c.calc) return `<th title="${esc(c.name)} = ${esc(c.expr)}">${esc((n => n.length > 18 ? n.slice(0, 17) + '…' : n)(plainRich(c.name)))}<span class="calcTag">= ${esc(c.expr.length > 22 ? c.expr.slice(0, 21) + '…' : c.expr)}</span></th>`;
     const ov = P.types[c.name] || 'auto';
     return `<th title="${esc(c.name)}">${esc((n => n.length > 18 ? n.slice(0, 17) + '…' : n)(plainRich(c.name)))}<select data-type="${esc(c.name)}">` +
       `<option value="auto"${ov === 'auto' ? ' selected' : ''}>auto: ${TYPE_NAMES[c.auto]}</option>` +
@@ -3509,6 +3776,64 @@ function buildDataPanel() {
   $('#dataInfo').textContent = info.join(' · ');
   buildFilters();
 }
+/* ---------- Berechnete Spalten: Eingabe ---------- */
+// Spaltenname umbenannt: Zuordnungen (X, Y, Gruppen, Filter, Subplots, Map, Fehlerspalten) und Einstellungen der Reihe mitnehmen
+function renameColRefs(from, to) {
+  const sw = v => v === from ? to : v;
+  P.x = sw(P.x); P.ys = P.ys.map(sw);
+  for (const k of ['hue', 'style', 'size']) P[k] = sw(P[k]);
+  for (const f of P.filters) f.col = sw(f.col);
+  P.facet.by = sw(P.facet.by); P.map.y = sw(P.map.y); P.errCols.hi = sw(P.errCols.hi); P.errCols.lo = sw(P.errCols.lo);
+  renameLevelRefs(from, to);
+}
+const calcNewName = () => { let i = 1, n = 'Neu'; while (D.cols.some(c => c.name === n) || P.calc.some(k => k.name.trim() === n)) n = `Neu ${++i}`; return n; };
+// Formel übernehmen und neu rechnen (die Eingabefelder bleiben stehen, damit der Fokus erhalten bleibt)
+function setCalc(i, key, v) {
+  const k = P.calc[i]; if (!k) return;
+  const old = k[key].trim();
+  k[key] = v;
+  if (key === 'name' && old && v.trim() && old !== v.trim() && D.cols.some(c => c.calc && c.name === old)) renameColRefs(old, v.trim());
+  seriesSig = ''; rebuildData(); render();
+}
+function buildCalcs() {
+  const box = $('#calcs');
+  if (box.children.length !== P.calc.length) {
+    box.innerHTML = P.calc.map((_, i) => `<div class="calc" data-ci="${i}"><div class="flt">` +
+      '<input class="calcName" placeholder="Name" title="Name der neuen Spalte">' +
+      '<span>=</span><input class="calcExpr" spellcheck="false" placeholder="z. B. [x (px)] * 0,25" title="Formel; mit Enter oder beim Verlassen des Feldes übernehmen">' +
+      '<select class="calcIns" title="Spalte an der Schreibmarke in die Formel einfügen"></select>' +
+      '<button class="mini calcDel" title="Berechnete Spalte entfernen">✕</button></div><div class="hint calcInfo"></div></div>').join('');
+    box.querySelectorAll('.calc').forEach(row => {
+      const i = +row.dataset.ci, nm = row.querySelector('.calcName'), ex = row.querySelector('.calcExpr'), ins = row.querySelector('.calcIns');
+      nm.onchange = () => setCalc(i, 'name', nm.value);
+      ex.onchange = () => setCalc(i, 'expr', ex.value);
+      ins.onchange = () => {
+        if (!ins.value) return;
+        const tok = calcRef(ins.value), a = ex.selectionStart ?? ex.value.length, b = ex.selectionEnd ?? a;
+        ex.setRangeText(tok, a, b, 'end'); ins.value = ''; ex.focus();
+        setCalc(i, 'expr', ex.value);
+      };
+      row.querySelector('.calcDel').onclick = () => { P.calc.splice(i, 1); box.innerHTML = ''; seriesSig = ''; rebuildData(); render(); };
+    });
+  }
+  box.querySelectorAll('.calc').forEach(row => {
+    const i = +row.dataset.ci, k = P.calc[i], st = calcInfo[i] || { empty: true };
+    const nm = row.querySelector('.calcName'), ex = row.querySelector('.calcExpr'), ins = row.querySelector('.calcIns'), info = row.querySelector('.calcInfo');
+    if (document.activeElement !== nm) nm.value = k.name;
+    if (document.activeElement !== ex) ex.value = k.expr;
+    // einfügbar: Zahlenspalten bis auf diese selbst und spätere berechnete (die stehen erst danach zur Verfügung)
+    const own = k.name.trim(), later = new Set(P.calc.slice(i + 1).map(q => q.name.trim()));
+    ins.innerHTML = '<option value="">Spalte…</option>' + D.cols.filter(c => c.type === 'num' && c.name !== own && !(c.calc && later.has(c.name)))
+      .map(c => `<option value="${esc(c.name)}">${esc(plainRich(c.name))}</option>`).join('');
+    info.classList.toggle('err', !!st.err);
+    info.textContent = st.empty ? 'Formel eingeben, z. B. [x (px)] * 0,25' : st.err ? st.err
+      : `${st.n} Werte` + (st.miss ? `, ${st.miss} leer (Wert fehlt oder nicht berechenbar)` : '');
+  });
+}
+$('#btnAddCalc').onclick = () => {
+  P.calc.push({ name: calcNewName(), expr: '' }); buildCalcs();
+  const ex = $$('#calcs .calcExpr'); if (ex.length) ex[ex.length - 1].focus();
+};
 const OPS = [['=', '='], ['!=', '≠'], ['in', 'ist eine von'], ['notin', 'ist keine von'], ['<', '<'], ['<=', '≤'], ['>', '>'], ['>=', '≥'], ['has', 'enthält'], ['empty', 'ist leer'], ['notempty', 'nicht leer']];
 // Vorkommende Werte einer Spalte (Text wie in der Tabelle, Reihenfolge des ersten Auftretens), höchstens max
 function colValues(c, max = 300) {
@@ -3643,7 +3968,9 @@ function updateVisibility() {
   show('#histBox', t === 'hist');
   show('#boxBox', t === 'box' || t === 'violin');
   show('#hmBox', t === 'heatmap');
-  show('#statBox', !['hist', 'box', 'violin'].includes(t) && !(t === 'bar' && P.bar.stat !== 'value'));
+  show('#mapBox', t === 'map');
+  show('#rowMapScale', t === 'map' && !!P.facet.by);
+  show('#statBox', !['hist', 'box', 'violin', 'map'].includes(t) && !(t === 'bar' && P.bar.stat !== 'value'));
   show('#rowLineOpts', xy);
   { const sp = D.cols.length ? spec() : null; show('#rowCatSpread', !!sp && sp.xCat && CAT_SPREAD_TYPES.includes(t)); $('[data-p="catWidth"]').hidden = P.catSpread === 'none'; }
   show('#trendBox', TREND_PLOT_TYPES.includes(t));
@@ -3672,9 +3999,9 @@ function updateVisibility() {
   show('#facetOpts', !!P.facet.by);
   const hc = colByName(P.hue);
   show('#rowHueBins', !!hc && hc.type !== 'cat');
-  $('#rowSize').classList.toggle('dis', ['bar', 'area', 'hist', 'box', 'violin', 'heatmap'].includes(t));
-  $('#lblX').textContent = t === 'hist' ? 'X-Achse (nicht verwendet)' : t === 'heatmap' ? 'Zeilen (X)' : cat ? 'Kategorien (X)' : 'X-Achse';
-  $('#lblYs').textContent = t === 'hist' ? 'Werte (Y-Spalten)' : t === 'bar' && P.bar.stat !== 'value' ? 'Y-Werte (bei Häufigkeiten nicht nötig)' : t === 'heatmap' ? 'Zellwerte (Y-Spalten)' : 'Y-Werte (mehrere Spalten ergeben mehrere Reihen)';
+  $('#rowSize').classList.toggle('dis', ['bar', 'area', 'hist', 'box', 'violin', 'heatmap', 'map'].includes(t));
+  $('#lblX').textContent = t === 'hist' ? 'X-Achse (nicht verwendet)' : t === 'heatmap' ? 'Zeilen (X)' : t === 'map' ? 'X-Position' : cat ? 'Kategorien (X)' : 'X-Achse';
+  $('#lblYs').textContent = t === 'hist' ? 'Werte (Y-Spalten)' : t === 'bar' && P.bar.stat !== 'value' ? 'Y-Werte (bei Häufigkeiten nicht nötig)' : t === 'heatmap' ? 'Zellwerte (Y-Spalten)' : t === 'map' ? 'Werte je Pixel (mehrere: Subplots „jede Reihe“)' : 'Y-Werte (mehrere Spalten ergeben mehrere Reihen)';
   $$('#types button').forEach(b => b.classList.toggle('on', typeActive(b.dataset.t)));
 }
 
@@ -3690,12 +4017,13 @@ const ICONS = {
   hist: '<g fill="currentColor" stroke="none"><rect x="3" y="13" width="4" height="5"/><rect x="7" y="8" width="4" height="10"/><rect x="11" y="3" width="4" height="15"/><rect x="15" y="6" width="4" height="12"/><rect x="19" y="11" width="4" height="7"/><rect x="23" y="15" width="4" height="3"/></g>',
   box: '<path d="M10 2 v4 M10 14 v4 M7 2 h6 M7 18 h6"/><rect x="6" y="6" width="8" height="8"/><path d="M6 10 h8"/><path d="M22 4 v3 M22 13 v4 M19 4 h6 M19 17 h6"/><rect x="18" y="7" width="8" height="6"/><path d="M18 9 h8"/>',
   violin: '<path d="M10 2 C6 7 5 9 8 12 C10 14 7 16 10 18 C13 16 10 14 12 12 C15 9 14 7 10 2 Z"/><path d="M21 3 C16 9 17 12 21 17 C25 12 26 9 21 3 Z"/>',
+  map: '<path d="M3 1 V19 H29"/><g stroke="none" fill="currentColor"><rect x="6" y="2" width="5" height="5" opacity=".25"/><rect x="11" y="2" width="5" height="5" opacity=".6"/><rect x="16" y="2" width="5" height="5" opacity=".9"/><rect x="21" y="2" width="5" height="5" opacity=".5"/><rect x="6" y="7" width="5" height="5" opacity=".5"/><rect x="11" y="7" width="5" height="5" opacity=".95"/><rect x="16" y="7" width="5" height="5" opacity=".7"/><rect x="21" y="7" width="5" height="5" opacity=".3"/><rect x="6" y="12" width="5" height="5" opacity=".8"/><rect x="11" y="12" width="5" height="5" opacity=".4"/><rect x="16" y="12" width="5" height="5" opacity=".2"/><rect x="21" y="12" width="5" height="5" opacity=".65"/></g>',
   heatmap: '<g stroke="none" fill="currentColor"><rect x="3" y="2" width="7" height="5" opacity=".9"/><rect x="11" y="2" width="7" height="5" opacity=".4"/><rect x="19" y="2" width="7" height="5" opacity=".7"/><rect x="3" y="8" width="7" height="5" opacity=".3"/><rect x="11" y="8" width="7" height="5" opacity="1"/><rect x="19" y="8" width="7" height="5" opacity=".5"/><rect x="3" y="14" width="7" height="5" opacity=".6"/><rect x="11" y="14" width="7" height="5" opacity=".2"/><rect x="19" y="14" width="7" height="5" opacity=".85"/></g>'
 };
 const TYPE_BTNS = [
   ['line', 'Linie'], ['scatter', 'Punkte'], ['linept', 'Linie + Punkte'], ['area', 'Fläche'],
   ['bar', 'Balken'], ['barh', 'Balken horizontal'], ['stack', 'Gestapelt'], ['hist', 'Histogramm'],
-  ['box', 'Boxplot'], ['violin', 'Violin'], ['heatmap', 'Heatmap']
+  ['box', 'Boxplot'], ['violin', 'Violin'], ['heatmap', 'Heatmap'], ['map', 'Map']
 ];
 function typeActive(k) {
   if (k === 'barh') return P.type === 'bar' && P.bar.orient === 'h';
@@ -3711,6 +4039,7 @@ TYPE_BTNS.forEach(([k, label]) => {
     else if (k === 'stack') { P.type = 'bar'; P.bar.orient = 'v'; if (P.bar.mode === 'dodge') P.bar.mode = 'stack'; }
     else if (k === 'bar') { P.type = 'bar'; P.bar.orient = 'v'; P.bar.mode = 'dodge'; }
     else P.type = k;
+    if (k === 'map') mapInit();
     if (P.type === 'bar' && P.agg === 'none' && P.err !== 'none') P.agg = 'mean';
     buildColumnSelects(); syncUI(); render();
   };
@@ -3729,6 +4058,7 @@ function updateSeriesPanel(res) {
   const box = $('#series'); box.innerHTML = '';
   if (!res.series.length) { box.innerHTML = '<p class="hint">Keine Reihen – bitte X- und Y-Spalten wählen.</p>'; return; }
   if (t === 'heatmap') { box.innerHTML = '<p class="hint">Bei der Heatmap kommen die Farben aus der fortlaufenden Palette (Abschnitt Farben).</p>'; return; }
+  if (t === 'map') { box.innerHTML = '<p class="hint">Bei der Map kommen die Farben aus der fortlaufenden Palette (Abschnitt Farben). Jede Werte-Spalte ist eine Reihe; Subplots „jede Reihe“ zeigt jede in einem eigenen Panel.</p>'; return; }
   const markers = t === 'scatter' || t === 'linept', lineT = ['line', 'linept', 'area'].includes(t), patch = ['bar', 'hist', 'box', 'violin'].includes(t);
   // Stufen je Zuordnung
   for (const d of ['hue', 'style', 'size', 'extra']) {
@@ -4145,7 +4475,7 @@ $('#wrap').addEventListener('pointermove', e => {
   if (!$('#tips').checked || hh || hl || ha || tool !== 'select' || e.target.closest('[data-sk],[data-lv]')) { tip.style.display = 'none'; return; }
   const best = hitAt(p);
   if (!best) { tip.style.display = 'none'; return; }
-  tip.textContent = plainRich(best.tip); tip.style.display = 'block';
+  tip.textContent = plainRich(best.tipAt ? best.tipAt((p.x - best.rect[0]) / best.rect[2], (p.y - best.rect[1]) / best.rect[3]) : best.tip); tip.style.display = 'block';
   const tx = e.clientX + 14, ty = e.clientY + 14, tr = tip.getBoundingClientRect();
   tip.style.left = Math.min(tx, innerWidth - tr.width - 8) + 'px'; tip.style.top = Math.min(ty, innerHeight - tr.height - 8) + 'px';
 });
@@ -4454,7 +4784,7 @@ function setSel(s) {
 // Nach jedem Rendern: Auswahl prüfen (Reihe/Annotation kann verschwunden sein), rechte Seite ggf. neu aufbauen
 // Legende: je Zuordnung (Farbe, Stil, Größe) ein Feld für den Abschnittstitel, links unter „Legende“ und rechts bei der Legende
 const LT_NAME = { hue: 'Farbe', style: 'Stil', size: 'Größe', extra: 'Gruppe' };
-const legTitleDims = res => ['hue', 'style', 'size', 'extra'].filter(d => res.dims[d] && (res.dims[d].split || res.dims[d].kind === 'num') && res.sp.t !== 'heatmap')
+const legTitleDims = res => ['hue', 'style', 'size', 'extra'].filter(d => res.dims[d] && (res.dims[d].split || res.dims[d].kind === 'num') && res.sp.t !== 'heatmap' && res.sp.t !== 'map')
   .map(d => ({ d, auto: res.dims[d].name === VAR ? '' : res.dims[d].label }));
 const legTitleRows = res => legTitleDims(res).map(({ d, auto }) => `<div class="row" title="leer = Spaltenname, ein Leerzeichen = kein Titel"><span>Titel ${LT_NAME[d]}${auto ? ` („${esc(plainRich(auto))}“)` : ''}</span><input class="wide" data-lt="${d}" value="${esc(P.legTitles[d] || '')}" placeholder="${esc(plainRich(auto) || 'kein Titel')}"></div>`).join('');
 function bindLegTitles(box) {
@@ -4750,6 +5080,7 @@ $$('[data-p]').forEach(el => {
     setPath(P, k, v);
     if (k === 'useHeader' || k === 'roleCol' || k === 'hdrRow' || k === 'hdrRows') { if (k === 'roleCol') P.ys = []; seriesSig = ''; rebuildData(); }
     if (k === 'fileCols') { P.ys = []; fileHue(true); seriesSig = ''; rebuildData(); }
+    if (k === 'map.y') { P.ys = P.ys.filter(n => n !== v); seriesSig = ''; buildColumnSelects(); }
     if (k === 'err' && v === 'cols' && !P.errCols.hi && !P.errCols.lo) { const g = guessErrCols(D); if (g) P.errCols = g; }
     if (['x', 'hue', 'style', 'size', 'bar.stat', 'bar.mode', 'bar.orient', 'hist.binMode'].includes(k)) buildColumnSelects();
     if (k === 'bar.order' || k === 'hue' || k === 'style' || k === 'size' || k === 'facet.by') seriesSig = '';
@@ -4767,7 +5098,7 @@ $('#sampleSel').onchange = e => {
   const smp = SAMPLES[e.target.value]; e.target.value = ''; if (!smp) return;
   $('#src').value = smp.text(); wb = null; $('#sheetSel').hidden = true; srcName = '';
   const keepBar = { ...P.bar };
-  P = { ...P, ...smp.p, bar: { ...keepBar, ...(smp.p.bar || {}) }, filters: [], types: {}, series: {} };
+  P = { ...P, ...smp.p, bar: { ...keepBar, ...(smp.p.bar || {}) }, filters: [], types: {}, series: {}, calc: [] };
   if (!smp.p.bar) P.bar.mode = 'dodge';
   tIdx = 0; seriesSig = ''; parseSrc(); syncUI(); render();
 };
@@ -4978,6 +5309,17 @@ function removeSeriesData(key) {
   if (tables.length > 1) { toast('Das Eingabefeld enthält mehrere Tabellen – hier lässt sich keine Reihe entfernen'); return; }
   const keyDims = Object.values(res.dims).filter(di => di.split);
   if (!keyDims.length || res.series.length < 2) { toast('Das ist die einzige Reihe – zum Leeren bitte das Eingabefeld löschen'); return; }
+  // Reihe = eine berechnete Spalte: ihre Formel entfernen (die Eingabe bleibt, wie sie ist)
+  const ci0 = keyDims.length === 1 && keyDims[0].name === VAR ? P.calc.findIndex(k => k.name.trim() === s.lv[keyDims[0].dim]) : -1;
+  if (ci0 >= 0) {
+    const k = P.calc.splice(ci0, 1)[0];
+    P.ys = P.ys.filter(n => n !== k.name.trim());
+    $('#calcs').innerHTML = ''; seriesSig = '';
+    if (sel && sel.kind === 'series' && sel.key === key) setSel(null);
+    rebuildData(); render();
+    toast(`Berechnete Spalte „${k.name.trim()}“ entfernt`, { label: 'Rückgängig', fn: () => { P.calc.splice(ci0, 0, k); P.ys.push(k.name.trim()); $('#calcs').innerHTML = ''; seriesSig = ''; rebuildData(); render(); } });
+    return;
+  }
   const sp = res.sp, cols = D0.cols, src = cols.findIndex(c => c.name === SRC_COL);
   const merged = fileMerge && P.fileCols !== 'separate';
   // Spalte der eingegebenen Tabelle zu Zeile r und Y-Spalte y (zusammengelegtes „Wert j“ → j-te eigene Spalte der Datei)
@@ -5326,11 +5668,11 @@ function plottedPoints(res = R && R.res) {
   const yName = t === 'hist' ? 'Häufigkeit' : sp.countMode ? (P.bar.stat === 'percent' ? 'Prozent' : 'Anzahl')
     : (sp.multi ? 'Wert' : plainRich(sp.ys[0] || 'Wert')) + (normed ? ' (bearbeitet)' : '');
   const err = vis.some(s => s.pts.some(p => p.lo != null || p.hi != null));
-  const head = ['Reihe', ...dims.map(dn), xName, yName, ...(err ? ['untere Grenze', 'obere Grenze'] : [])];
+  const head = ['Reihe', ...dims.map(dn), xName, ...(t === 'map' ? [plainRich(P.map.y || 'y')] : []), yName, ...(err ? ['untere Grenze', 'obere Grenze'] : [])];
   const date = sp.xc && sp.xc.type === 'date';
   const xv = p => sp.xCat ? (p.xl ?? res.cats[p.x] ?? '') : date ? (p.x == null ? '' : new Date(p.x).toISOString().replace('T', ' ').replace(/\.000Z$|Z$/, '')) : csvNum(p.x);
   const out = [head];
-  for (const s of vis) for (const p of s.pts) out.push([plainRich(s.legend || s.label), ...dims.map(d => s.lv[d.dim] ?? ''), xv(p), csvNum(p.y), ...(err ? [csvNum(p.lo), csvNum(p.hi)] : [])]);
+  for (const s of vis) for (const p of s.pts) out.push([plainRich(s.legend || s.label), ...dims.map(d => s.lv[d.dim] ?? ''), xv(p), ...(t === 'map' ? [csvNum(p.my)] : []), csvNum(p.y), ...(err ? [csvNum(p.lo), csvNum(p.hi)] : [])]);
   return out;
 }
 async function saveCsv(mode) {
@@ -5376,19 +5718,27 @@ function pythonCode() {
   // Subplots: Raster wie in der Vorschau; fcol = Spalte, nach der aufgeteilt wird (sonst jede Reihe ein Panel)
   const fpan = facetPanels(res), fo = P.facet, fcol = fpan && fo.by !== '@series' ? fo.by : null;
   const fnc = fpan ? Math.max(1, Math.min(fpan.length, Math.round(fo.cols) || 1)) : 1, fnr = fpan ? Math.ceil(fpan.length / fnc) : 1;
-  const used = [...new Set([sp.x !== VAR && sp.x, ...sp.ys, ...['hue', 'style', 'size'].map(k => m[k] !== VAR && m[k]), ...(ec ? [ec.hi, ec.lo] : []), fcol].filter(Boolean))];
+  const used = [...new Set([sp.x !== VAR && sp.x, ...sp.ys, ...['hue', 'style', 'size'].map(k => m[k] !== VAR && m[k]), ...(ec ? [ec.hi, ec.lo] : []), fcol, t === 'map' && P.map.y].filter(Boolean))];
   const L = ['# Erzeugt mit dem Diagramm-Designer (PlotTransformer)', 'import numpy as np', 'import pandas as pd', 'import matplotlib.pyplot as plt', 'import seaborn as sns', 'from matplotlib.ticker import FuncFormatter', ''];
+  // Berechnete Spalten: statt ihrer Werte die Ausgangsspalten übernehmen und die Formel in pandas nachrechnen
+  const need = new Set(), addNeed = n => { const c = colByName(n); if (c && c.calc && !need.has(n)) { need.add(n); c.refs.forEach(addNeed); } };
+  used.forEach(addNeed);
+  const embed = [...new Set([...used, ...[...need].flatMap(n => colByName(n).refs)].filter(n => !need.has(n)))];
   if (rows.length > 5000) {
-    L.push(`# ${rows.length} Zeilen: Daten bitte als CSV speichern (Spalten: ${used.join(', ')})`, `df = pd.read_csv("daten.csv", sep=";", decimal=",")`);
+    L.push(`# ${rows.length} Zeilen: Daten bitte als CSV speichern (Spalten: ${embed.join(', ')})`, `df = pd.read_csv("daten.csv", sep=";", decimal=",")`);
   } else {
     L.push('df = pd.DataFrame({');
-    for (const n of used) {
+    for (const n of embed) {
       const c = colByName(n);
       const vals = rows.map(r => c.type === 'num' ? pyNum(c.val[r]) : c.type === 'date' ? (c.val[r] == null ? 'None' : py(new Date(c.val[r]).toISOString().slice(0, 19))) : (c.val[r] == null ? 'None' : py(c.val[r])));
       L.push(`    ${py(n)}: [${vals.join(', ')}],`);
     }
     L.push('})');
-    for (const n of used) if (colByName(n).type === 'date') L.push(`df[${py(n)}] = pd.to_datetime(df[${py(n)}])`);
+    for (const n of embed) if (colByName(n).type === 'date') L.push(`df[${py(n)}] = pd.to_datetime(df[${py(n)}])`);
+  }
+  if (need.size) {
+    L.push('', '# Berechnete Spalten');
+    for (const c of D.cols) if (c.calc && need.has(c.name)) L.push(`df[${py(c.name)}] = ${c.py}`);
   }
   let Y = sp.ys[0];
   const nm = k => k === VAR ? 'Variable' : k;
@@ -5613,6 +5963,23 @@ function pythonCode() {
     if (order) L.push(`tab = tab.reindex(${order})`);
     L.push(`sns.heatmap(tab, annot=${P.hm.annot ? 'True' : 'False'}, fmt=${py(P.hm.dec >= 0 ? `.${P.hm.dec}f` : '.3g')}, cmap=${py(S.seqPal + (S.seqRev ? '_r' : ''))}, ax=ax)`);
   }
+  if (t === 'map') {
+    // Map: Tabelle Y-Position × X-Position, als Bild mit den Rändern der äußeren Pixel (extent) und einer Farbleiste
+    const g = mapGrid(res.series.filter(s => !s.hidden)), MY = P.map.y, first = (res.series.find(s => !s.hidden && s.pts.length) || {}).key || Y;
+    if (g && MY) {
+      const e = a => [g[a].lo - g[a].d / 2, g[a].hi + g[a].d / 2].map(v => pyNum(r12(v))), [x0, x1] = e('gx'), [y0, y1] = e('gy'), up = P.map.origin === 'upper';
+      if (sp.multi && !fpan) L.push(`df = df[df["Variable"] == ${py(first)}]   # nur die erste Reihe; alle: Subplots je Reihe`);
+      L.push(`tab = df.pivot_table(index=${py(MY)}, columns=${py(X)}, values=${py(Y)}, aggfunc="last")   # Zeilen = Y-Position, Spalten = X-Position`);
+      if (g.gx.cnt !== g.gx.n || g.gy.cnt !== g.gy.n)
+        L.push(`tab = tab.reindex(index=np.linspace(${pyNum(g.gy.lo)}, ${pyNum(g.gy.hi)}, ${g.gy.n}), columns=np.linspace(${pyNum(g.gx.lo)}, ${pyNum(g.gx.hi)}, ${g.gx.n}), method="nearest", tolerance=${pyNum(r12(Math.min(g.gx.d, g.gy.d) / 4))})   # Lücken im Raster bleiben leer`);
+      const lo = parseUser(P.map.cmin), hi = parseUser(P.map.cmax), shared = fpan && P.map.scale === 'all';
+      const vmin = lo != null ? pyNum(lo) : shared ? `daten[${py(Y)}].min()` : null, vmax = hi != null ? pyNum(hi) : shared ? `daten[${py(Y)}].max()` : null;
+      L.push(`bild = ax.imshow(tab.to_numpy(), ${kw({ cmap: py(S.seqPal + (S.seqRev ? '_r' : '')), origin: py(up ? 'upper' : 'lower'), extent: `(${x0}, ${x1}, ${up ? y1 : y0}, ${up ? y0 : y1})`,
+        aspect: py(P.map.aspect ? 'equal' : 'auto'), interpolation: '"nearest"', vmin, vmax })})`);
+      const cbt = P.map.cbTitle || '', lab = cbt !== '' && cbt.trim() === '' ? null : cbt ? pyText(cbt) : fpan && sp.multi && !fcol ? 'str(titel)' : py(sp.multi ? first : Y);
+      L.push(`fig.colorbar(bild, ax=ax${lab ? `, label=${lab}` : ''})`);
+    } else L.push('# Map: Y-Position wählen bzw. Daten auf einem regelmäßigen Raster angeben');
+  }
   if (Xp !== X) L.push('ax.set_xticks(range(len(kategorien)), kategorien)', `ax.set_xlabel(${py(X)})`);
   if (P.trend && TREND_PLOT_TYPES.includes(t) && !res.trendSub) L.push(...trendPy('draw'));
   const indent = from => { for (let i = from; i < L.length; i++) if (L[i]) L[i] = '    ' + L[i]; };
@@ -5629,10 +5996,12 @@ function pythonCode() {
   if (S.xTitle === ' ') sets.xlabel = '""'; if (S.yTitle === ' ') sets.ylabel = '""';
   // Subplots: Titel und Achsentitel einmal für die ganze Abbildung, die Einstellungen danach für jedes Panel
   let fAx = -1;
+  const yDef = t === 'map' ? P.map.y : Y;   // Y-Achsentitel ohne eigenen Text
+  if (t === 'map' && !fpan) { if (!sets.xlabel && X) sets.xlabel = pyText(X); if (!sets.ylabel && yDef) sets.ylabel = pyText(yDef); }
   if (fpan) {
     if (sets.title) L.push(`fig.suptitle(${sets.title})`);
     // je Panel: eigener Y-Achsentitel (sonst der gemeinsame) und eigene Grenzen (nur ohne gemeinsame Y-Achse)
-    const ownY = fpan.some(p => facetCfg(p.id).yTitle), yAll = S.yTitle === ' ' ? '""' : sets.ylabel || (Y && pyText(Y));
+    const ownY = fpan.some(p => facetCfg(p.id).yTitle), yAll = S.yTitle === ' ' ? '""' : sets.ylabel || (yDef && pyText(yDef));
     const perAx = fpan.map(p => {
       const c = facetCfg(p.id), o = [];
       if (ownY) o.push(`ylabel=${c.yTitle ? pyText(c.yTitle) : yAll || '""'}`);
@@ -5640,7 +6009,7 @@ function pythonCode() {
       if (lo != null || hi != null) o.push(`ylim=(${pyNum(lo)}, ${pyNum(hi)})`);
       return `dict(${o.join(', ')})`;
     });
-    const xl = S.xTitle === ' ' ? null : sets.xlabel || (X && pyText(X)), yl = ownY || S.yTitle === ' ' ? null : sets.ylabel || (Y && pyText(Y));
+    const xl = S.xTitle === ' ' ? null : sets.xlabel || (X && pyText(X)), yl = ownY || S.yTitle === ' ' ? null : sets.ylabel || (yDef && pyText(yDef));
     if (xl) L.push(`fig.supxlabel(${xl}${S.labelBold ? ', fontweight="bold"' : ''})`);
     if (yl) L.push(`fig.supylabel(${yl}${S.labelBold ? ', fontweight="bold"' : ''})`);
     delete sets.title; sets.xlabel = sets.ylabel = '""';
@@ -5655,6 +6024,7 @@ function pythonCode() {
   const lim = (a, b) => (parseUser(a) != null || parseUser(b) != null) ? `(${pyNum(parseUser(a))}, ${pyNum(parseUser(b))})` : null;
   if (!sp.xCat) sets.xlim = lim(S.xMin, S.xMax);
   sets.ylim = lim(S.yMin, S.yMax);
+  if (t === 'map' && P.map.origin === 'upper' && sets.ylim) sets.ylim = `(${pyNum(parseUser(S.yMax))}, ${pyNum(parseUser(S.yMin))})`;   // Y nach unten
   // X begrenzt: matplotlib skaliert Y über alle Daten, daher den Y-Bereich des Ausschnitts aus der Vorschau übernehmen
   if (sets.xlim && NORM_TYPES.includes(t) && res2 && res2.yDom && (parseUser(S.yMin) == null || parseUser(S.yMax) == null) && S.yScale !== 'log')
     sets.ylim = `(${pyNum(parseUser(S.yMin) ?? +res2.yDom[0].toPrecision(6))}, ${pyNum(parseUser(S.yMax) ?? +res2.yDom[1].toPrecision(6))})`;
@@ -5796,9 +6166,10 @@ function sanitizeP(o) {
   for (const k of Object.keys(p)) {
     const d = p[k], v = o[k];
     if (v == null) continue;
-    if (Array.isArray(d)) { if (Array.isArray(v)) p[k] = k === 'filters' ? v.filter(f => f && typeof f.col === 'string').map(f => ({ col: f.col, op: OPS.some(x => x[0] === f.op) ? f.op : '=', val: String(f.val ?? '') }))
+    if (Array.isArray(d)) { if (Array.isArray(v)) p[k] = k === 'calc' ? v.filter(c => c && typeof c === 'object').map(c => ({ name: String(c.name ?? ''), expr: String(c.expr ?? '') }))
+      : k === 'filters' ? v.filter(f => f && typeof f.col === 'string').map(f => ({ col: f.col, op: OPS.some(x => x[0] === f.op) ? f.op : '=', val: String(f.val ?? '') }))
       : k === 'ann' ? v.map(sanitizeAnn).filter(Boolean) : v.filter(x => typeof x === 'string'); }
-    else if (typeof d === 'object') { if (typeof v === 'object') p[k] = ['bar', 'hist', 'box', 'hm', 'errCols', 'norm', 'facet'].includes(k) ? { ...d, ...Object.fromEntries(Object.entries(v).filter(([kk, vv]) => kk in d && typeof vv === typeof d[kk])) } : v; }
+    else if (typeof d === 'object') { if (typeof v === 'object') p[k] = ['bar', 'hist', 'box', 'hm', 'map', 'errCols', 'norm', 'facet'].includes(k) ? { ...d, ...Object.fromEntries(Object.entries(v).filter(([kk, vv]) => kk in d && typeof vv === typeof d[kk])) } : v; }
     else if (typeof v === typeof d) p[k] = v;
   }
   if (!TYPE_INFO[p.type]) p.type = 'line';
@@ -5806,6 +6177,8 @@ function sanitizeP(o) {
   if (!CAT_SPREAD.includes(p.catSpread)) p.catSpread = 'none';
   p.catWidth = isFinite(p.catWidth) ? Math.max(0.05, Math.min(1, p.catWidth)) : 0.6;
   if (!NORM_MODES.includes(p.norm.mode)) p.norm.mode = 'none';
+  if (!['upper', 'lower'].includes(p.map.origin)) p.map.origin = 'upper';
+  if (!['panel', 'all'].includes(p.map.scale)) p.map.scale = 'panel';
   p.facet.cols = isFinite(p.facet.cols) ? Math.max(1, Math.min(12, Math.round(p.facet.cols))) : 1;
   p.facet.gap = isFinite(p.facet.gap) ? Math.max(0, Math.min(144, p.facet.gap)) : 6;
   p.facet.order = Array.isArray(p.facet.order) ? p.facet.order.filter(x => typeof x === 'string') : [];
